@@ -16,6 +16,10 @@ adheres to [Semantic Versioning](https://semver.org/).
   Now a new occurrence is logged as `throttled` (with its own row); a
   condition that simply stays true still logs once. Found in the production
   week audit: 13 of 43 firing transitions had no notification row.
+- **A rule's `updated_at` changes only when the rule is edited.** The
+  engine's bookkeeping writes (`last_evaluated_at`, `last_fired_at`, the
+  eval-error counters, `fire_count_lifetime`) bumped it, so in production
+  every rule looked edited within the last minute.
 
 ## [Unreleased]
 

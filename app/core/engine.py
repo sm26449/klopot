@@ -718,7 +718,7 @@ class RuleEngine:
                     await s.execute(
                         update(Rule)
                         .where(Rule.id == rt.rule.id)
-                        .values(last_fired_at=utc_now())
+                        .values(last_fired_at=utc_now(), updated_at=Rule.updated_at)
                     )
                     # fire_count_lifetime — the canonical "did anyone get
                     # notified" counter — is accounted inside dispatcher.fire
@@ -1127,6 +1127,7 @@ class RuleEngine:
                 .values(
                     consecutive_eval_errors=rt.consecutive_eval_errors,
                     last_eval_error=error,
+                    updated_at=Rule.updated_at,  # bookkeeping, not an edit
                 )
             )
             await s.commit()
@@ -1159,7 +1160,7 @@ class RuleEngine:
             for rule_id, ts in to_write.items():
                 await s.execute(
                     update(Rule).where(Rule.id == rule_id)
-                    .values(last_evaluated_at=ts)
+                    .values(last_evaluated_at=ts, updated_at=Rule.updated_at)
                 )
             await s.commit()
             break

@@ -427,7 +427,7 @@ async def account_first_success(
         await session.execute(
             update(Rule)
             .where(Rule.id == log.rule_id)
-            .values(fire_count_lifetime=Rule.fire_count_lifetime + 1)
+            .values(fire_count_lifetime=Rule.fire_count_lifetime + 1, updated_at=Rule.updated_at)
         )
     return True
 
