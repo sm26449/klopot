@@ -203,6 +203,13 @@ RETENTION_ROWS_DELETED_TOTAL = Counter(
     registry=REGISTRY,
 )
 
+COMPONENT_RESTARTS = Counter(
+    "alertd_component_restarts_total",
+    "Background components restarted (or given up) by the supervisor.",
+    ["component", "reason"],  # inputs | engine | scheduler | delivery ; died | stalled | gave_up
+    registry=REGISTRY,
+)
+
 RETENTION_LAST_RUN_TS = Gauge(
     "alertd_retention_last_run_timestamp",
     "Unix timestamp of the last retention sweep (any outcome).",

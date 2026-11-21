@@ -688,7 +688,7 @@ CREATE TABLE activity_rules (
 CREATE TABLE system_events (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     ts DATETIME NOT NULL,
-    source_kind VARCHAR(16) NOT NULL,       -- input | rule | channel | push_device
+    source_kind VARCHAR(16) NOT NULL,       -- input | rule | channel | push_device | component
     source_id BIGINT,
     source_name VARCHAR(128) NOT NULL,
     event VARCHAR(32) NOT NULL,             -- connected | disconnected | error | recovered | eval_error | eval_recovered | auto_disabled | breaker_open | breaker_closed | device_removed | device_disabled

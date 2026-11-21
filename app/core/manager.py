@@ -89,14 +89,25 @@ class InputManager:
     async def start(self) -> None:
         if self._started:
             return
+        # Marked started first so that stop() undoes a half-done start (some
+        # adapters running, the load failed): the supervisor then retries a
+        # clean start instead of returning at once (week audit 2026-11-21).
         self._started = True
-        async for s in get_session():
-            await self._load(s)
-            break  # get_session is a generator — single iteration
-        # Drive schedule variables off the clock (audit A15).
-        self._sched_task = asyncio.create_task(
-            self._schedule_loop(), name="variable-schedules",
-        )
+        try:
+            async for s in get_session():
+                await self._load(s)
+                break  # get_session is a generator — single iteration
+            # Drive schedule variables off the clock (audit A15).
+            self._sched_task = asyncio.create_task(
+                self._schedule_loop(), name="variable-schedules",
+            )
+        except BaseException:
+            await self.stop()
+            raise
+
+    def is_alive(self) -> bool:
+        """The schedule loop is running (supervised, app/core/supervisor.py)."""
+        return self._sched_task is not None and not self._sched_task.done()
 
     async def stop(self) -> None:
         if not self._started:

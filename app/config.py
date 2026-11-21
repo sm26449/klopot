@@ -258,6 +258,14 @@ class Settings(BaseSettings):
     # Rows waiting for the background writer; beyond this a row is dropped
     # (and counted in klopot_activity_dropped_total) rather than block.
     activity_queue_max: int = Field(default=5000, ge=100, le=1_000_000)
+
+    # ── Supervisor (app/core/supervisor.py) ─────────────────────
+    # When an essential component (inputs, rule engine, scheduler, delivery
+    # worker) is given up — restarted too often, or unable to start for
+    # 10 min — end the process with SIGTERM so it is started afresh (gunicorn
+    # boots a new worker, Docker restarts the container). false: keep running
+    # with the component down; readiness reports 503.
+    exit_on_component_failure: bool = True
     # Days a refused anonymous request (a 4xx from a caller not let in) is
     # kept, unless an activity rule says otherwise: a flood of guesses must
     # not become months of rows (review F5). Capped by log_retention_days.

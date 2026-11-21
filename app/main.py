@@ -90,36 +90,33 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.exception("Seed step failed; check DB state manually")
 
     # 4. Input manager — connects MQTT, builds resolver, starts adapters
-    try:
-        from .core.manager import get_manager
+    # 4–6b. The essential components, under the supervisor: a failed start is
+    #       retried, a dead task restarted, a stuck engine restarted, within a
+    #       budget (app/core/supervisor.py, week audit 2026-11-21 stage B).
+    from .core.delivery_worker import get_delivery_worker
+    from .core.engine import RuleEngine, get_engine
+    from .core.manager import get_manager
+    from .core.schedule_service import get_schedule_service
+    from .core.supervisor import ENGINE_STALL_RESTART_SEC, Component, get_supervisor
 
-        await get_manager().start()
-    except Exception:
-        logger.exception("Input manager failed to start; service runs but no inputs")
-
-    # 5. Rule engine — async ticker that evaluates rules against state cache
-    try:
-        from .core.engine import get_engine
-
-        await get_engine().start()
-    except Exception:
-        logger.exception("Rule engine failed to start; service runs but no rule eval")
-
-    # 6. Schedule service — fires schedules on cron
-    try:
-        from .core.schedule_service import get_schedule_service
-
-        await get_schedule_service().start()
-    except Exception:
-        logger.exception("Schedule service failed to start; service runs but no scheduled fires")
-
-    # 6b. Delivery worker — retries the transactional outbox (audit A01)
-    try:
-        from .core.delivery_worker import get_delivery_worker
-
-        await get_delivery_worker().start()
-    except Exception:
-        logger.exception("Delivery worker failed to start; failed deliveries won't retry")
+    supervisor = get_supervisor()
+    engine = get_engine()
+    for component in (
+        # Input manager — connects MQTT, builds resolver, starts adapters
+        Component("inputs", get_manager().start, get_manager().stop, get_manager().is_alive),
+        # Rule engine — async ticker that evaluates rules against state cache
+        Component("engine", engine.start, engine.stop, engine.is_alive,
+                  stalled_for=engine.stalled_for,
+                  stall_limit=max(ENGINE_STALL_RESTART_SEC, RuleEngine.STALL_SEC)),
+        # Schedule service — fires schedules on cron
+        Component("scheduler", get_schedule_service().start, get_schedule_service().stop,
+                  get_schedule_service().is_alive),
+        # Delivery worker — sends and retries the transactional outbox (A01)
+        Component("delivery", get_delivery_worker().start, get_delivery_worker().stop,
+                  get_delivery_worker().is_alive),
+    ):
+        await supervisor.add(component)
+    await supervisor.start()
 
     # Telegram action reception is opt-in on each dedicated bot channel.
     try:
@@ -189,6 +186,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     yield
 
+    try:
+        from .core.supervisor import get_supervisor
+
+        await get_supervisor().stop()  # first: nothing is restarted while stopping
+    except Exception:
+        logger.exception("Supervisor stop failed")
     try:
         from .core.provider_lifecycle import get_provider_lifecycle_service
 

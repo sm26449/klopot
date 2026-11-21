@@ -143,9 +143,9 @@ healthy when first seen writes nothing.
 |--------|------|-------|
 | `id` | BIGINT PK | |
 | `ts` | DATETIME | |
-| `source_kind` | VARCHAR(16) | `input`, `rule`, `channel`, `push_device` |
+| `source_kind` | VARCHAR(16) | `input`, `rule`, `channel`, `push_device`, `component` |
 | `source_id`, `source_name` | | |
-| `event` | VARCHAR(32) | input `connected` / `disconnected` / `error` / `recovered`; rule `eval_error` / `eval_recovered` / `auto_disabled`; channel `breaker_open` / `breaker_closed`; push_device `device_removed` (the push service said gone) / `device_disabled` (20 failures in a row) |
+| `event` | VARCHAR(32) | input `connected` / `disconnected` / `error` / `recovered`; rule `eval_error` / `eval_recovered` / `auto_disabled`; channel `breaker_open` / `breaker_closed`; push_device `device_removed` (the push service said gone) / `device_disabled` (20 failures in a row); component (`inputs`, `engine`, `scheduler`, `delivery`, from the supervisor) `start_failed` / `started` / `restarted` / `gave_up` |
 | `detail` | VARCHAR(500) NULL | redacted error text; for an input's `recovered` / `connected`, the outage length |
 
 ## What is never stored

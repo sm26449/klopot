@@ -26,6 +26,18 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **A supervisor for the essential components** (`app/core/supervisor.py`):
+  the input manager, rule engine, scheduler and delivery worker are started
+  under it. A failed start is retried (1 s → 60 s, for 10 min) instead of
+  leaving the service running without that component; a dead task is
+  restarted; the rule engine is restarted when its loop has not come round
+  for 300 s. At most 5 restarts per component in 30 min — then it is given
+  up, and with the new `ALERTD_EXIT_ON_COMPONENT_FAILURE` (default `true`) the
+  process ends itself cleanly so it is started afresh. Every step is a
+  `component` system event (activity log, operations report) and counted in
+  `alertd_component_restarts_total`. Also fixed: an input manager whose first
+  start failed could never be started again.
+
 - **Operations report — `GET /v1/reports/operations?days=7`** (scope `read`)
   and `scripts/ops_report.py` (Markdown). Answers, from the database alone:
   what should have alerted (each rule firing matched to its notification row,

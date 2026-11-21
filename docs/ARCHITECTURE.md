@@ -627,6 +627,7 @@ See [`docs/SCHEMA.md`](SCHEMA.md) for the full DDL. Quick map:
 | Channel adapter panics | Caught in the channel manager; recorded in `failed_channels` JSON; circuit breaker counts the failure; other channels still attempt |
 | Expression error | Rule marked `last_eval_error`; auto-disabled after `ALERTD_EVAL_ERROR_DISABLE_THRESHOLD` (50) consecutive errors and the built-in `rule_auto_disabled` alert fires. A missing input is not counted |
 | Disk full (log table) | Retention task DELETEs entries older than `retention_days` (config, default 90d); table size monitored via Prometheus |
+| A component fails to start, dies or hangs | `app/core/supervisor.py` watches the essential components — `inputs`, `engine`, `scheduler`, `delivery` — every 15 s: a failed start is retried (1 s → 60 s, for 10 min), a dead task restarted, the engine restarted when its loop has not come round for 300 s. At most 5 restarts per component in 30 min; then it is given up, readiness reports it `down` (503) and, with `ALERTD_EXIT_ON_COMPONENT_FAILURE` (default on), the process ends itself with SIGTERM — a clean shutdown, after which gunicorn boots a fresh worker. Each step is a `component` system event and counted in `alertd_component_restarts_total` |
 | Service crash | Container restart policy; on boot, engine resumes from DB state (no in-memory state lost — it's all in DB) |
 
 ## Deployment
