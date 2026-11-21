@@ -256,9 +256,13 @@ async def fire(envelope: FireEnvelope, session: AsyncSession) -> DispatchResult:
     existing = await _find_recent_dup(session, envelope, template, suppressed_reason)
     # A genuine re-occurrence that would be sent is not silently merged into
     # the earlier notification: it gets its own suppressed "duplicate" row, so
-    # the log and the digest show it happened (second review, C13).
-    if existing is not None and envelope.reoccurrence and suppressed_reason is None:
-        suppressed_reason = "duplicate"
+    # the log and the digest show it happened (second review, C13). One that
+    # is suppressed anyway (throttled, gated, …) keeps its own reason and
+    # also gets its own row, instead of merging into the earlier suppressed
+    # one (week audit 2026-11-21, W-01).
+    if existing is not None and envelope.reoccurrence:
+        if suppressed_reason is None:
+            suppressed_reason = "duplicate"
     elif existing is not None:
         return existing
 

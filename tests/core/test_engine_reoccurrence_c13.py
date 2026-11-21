@@ -6,6 +6,11 @@ into its previous notification: nothing sent, and no row recorded that it
 happened. Decision: such a re-occurrence is logged as a suppressed
 ``duplicate`` row. A rule that simply stays true keeps coalescing without
 a row per evaluation.
+
+The same holds inside the template's throttle window (week audit
+2026-11-21, W-01): a new occurrence there is logged as ``throttled`` — the
+engine no longer drops it, and the dispatcher no longer merges it into the
+previous throttled row.
 """
 from __future__ import annotations
 
@@ -30,8 +35,9 @@ async def _rows():
         return (await s.execute(select(NotificationLog).order_by(NotificationLog.fired_at))).scalars().all()
 
 
-async def _engine(db_session, make_rule, make_template, make_channel):
-    tpl = make_template(type="door", severity=Severity.warning, title_template="Door open", min_repeat_min=0)
+async def _engine(db_session, make_rule, make_template, make_channel, min_repeat_min=0):
+    tpl = make_template(type="door", severity=Severity.warning, title_template="Door open",
+                        min_repeat_min=min_repeat_min)
     ch = make_channel(name="ui_door", rate_limit_per_min=1000)
     rule = make_rule(template_type=tpl.type, condition_expr="door_open", persist_n=1, vars_extract=[])
     db_session.add_all([tpl, ch, rule])
@@ -65,3 +71,18 @@ async def test_a_rule_that_stays_true_does_not_log_a_row_per_evaluation(
         for _ in range(4):
             await engine._eval_rule(rt, now=time.monotonic())
     assert len(await _rows()) == 1
+
+
+async def test_a_reoccurrence_inside_the_throttle_window_gets_its_own_row(
+    db_engine, db_session, make_rule, make_template, make_channel,
+):
+    engine, rt = await _engine(db_session, make_rule, make_template, make_channel, min_repeat_min=10)
+    with patch("app.channels.manager.ChannelManager.dispatch", new=_ok):
+        # sent, throttled, (same episode: no row), false, new episode, same episode
+        for value in (True, True, True, False, True, True):
+            await engine._cache.set("door_open", value)
+            await engine._eval_rule(rt, now=time.monotonic())
+    rows = await _rows()
+    assert [r.suppressed_reason.value if r.suppressed_reason else None for r in rows] == [
+        None, "throttled", "throttled",
+    ]

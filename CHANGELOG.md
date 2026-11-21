@@ -4,6 +4,19 @@ All notable changes to Klopot are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - Unreleased
+
+### Fixed
+
+- **Every new episode of a throttled rule leaves a log row.** A plain rule
+  whose earlier fire was throttled was dropped without a trace when it fired
+  again inside the template's `min_repeat_min` — also when its condition had
+  gone false and come back, i.e. a new episode. Inside the idempotency window
+  the dispatcher also merged such an episode into the earlier throttled row.
+  Now a new occurrence is logged as `throttled` (with its own row); a
+  condition that simply stays true still logs once. Found in the production
+  week audit: 13 of 43 firing transitions had no notification row.
+
 ## [Unreleased]
 
 ### Behaviour changes

@@ -136,6 +136,10 @@ def silent(name: str, status: str | None = None) -> Callable[[Sim], None]:
     return check
 
 
+def _throttled_rows(s: Sim, name: str) -> int:
+    return sum(1 for e in s.log(name) if e.get("suppressed_reason") == "throttled")
+
+
 def both(*checks: Callable[[Sim], None]) -> Callable[[Sim], None]:
     def check(s: Sim) -> None:
         for c in checks:
@@ -382,6 +386,22 @@ SCENARIOS: list[Scenario] = [
             s.mark("sim_inhibited"))),
          Phase([("sim/root", 0, 0)], fired("sim_inhibited"))],
         templates=[{"type": "sim_leaf", "severity": "warning", "title_template": "Leaf {sim.leaf}", "message_template": "sim", "min_repeat_min": 0}],
+    ),
+    Scenario(
+        "throttle_reoccurrence",
+        "inside min_repeat a new episode (false → true) is logged as throttled; the same episode still true is not (W-01)",
+        [mvar("sim.thr", "sim/thr")],
+        [rule("sim_throttle_reocc", "sim.thr == 1", template="sim_throttled")],
+        [Phase([("sim/thr", 1, 0)], fired("sim_throttle_reocc")),
+         Phase([], lambda s: expect(_throttled_rows(s, "sim_throttle_reocc") == 1,
+                                    f"sim_throttle_reocc: {_throttled_rows(s, 'sim_throttle_reocc')} throttled rows, expected 1")),
+         Phase([("sim/thr", 0, 1.5), ("sim/thr", 1, 0)], lambda s: expect(
+             _throttled_rows(s, "sim_throttle_reocc") == 2,
+             f"sim_throttle_reocc: new episode left {_throttled_rows(s, 'sim_throttle_reocc')} throttled rows, expected 2")),
+         Phase([], both(silent("sim_throttle_reocc"), lambda s: expect(
+             _throttled_rows(s, "sim_throttle_reocc") == 2, "sim_throttle_reocc: the same episode logged again")))],
+        templates=[{"type": "sim_throttled", "severity": "warning", "title_template": "Throttled sim",
+                    "message_template": "sim", "min_repeat_min": 10}],
     ),
     Scenario(
         "auto_disable", "a rule that keeps failing is auto-disabled (threshold 5 in this stack) and announced",

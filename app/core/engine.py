@@ -110,7 +110,8 @@ class _RuleRuntime:
     # throttle and nothing has been delivered since. While set, further
     # matches inside the throttle window are dropped silently instead of
     # producing one "throttled" log row per eval (a value stuck in a
-    # critical state produced 238 rows/day — 2026-09-09).
+    # critical state produced 238 rows/day — 2026-09-09). A new occurrence
+    # (``false_since_fire``) is never dropped this way (W-01).
     throttled_since_dispatch: bool = False
     # The condition was definitively false since this rule last fired: the
     # next fire is a new occurrence, not the same one still matching. An
@@ -674,9 +675,16 @@ class RuleEngine:
             # live one for its rule (audit B-05).
             if not self._is_current(rt):
                 return
-            if rt.throttled_since_dispatch and await self._template_throttled(rt.rule.template_type):
+            if (
+                rt.throttled_since_dispatch
+                and not rt.false_since_fire
+                and await self._template_throttled(rt.rule.template_type)
+            ):
                 # Same condition, still inside min_repeat, already logged
-                # once as throttled: a re-fire carries no information.
+                # once as throttled: a re-fire carries no information. A new
+                # occurrence (the condition went false in between) does: it
+                # goes through and is logged as throttled, so every episode
+                # leaves a row (week audit 2026-11-21, W-01).
                 rt.consecutive_match_count = 0
                 await self._persist_state(rt)
                 return
