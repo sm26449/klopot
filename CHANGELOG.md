@@ -6,6 +6,24 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [1.4.0] - Unreleased
 
+### Changed
+
+- **Rule evaluation never waits for a send.** A rule fire (and the
+  `rule_auto_disabled` alert) now commits its log row and deliveries and
+  wakes the delivery worker, the way incident notices already did; before, the
+  engine made the first attempt inline, so one slow channel (up to the 45 s
+  first-attempt budget) held up the evaluation of every other rule. The
+  worker sends in one lane per channel — channels in parallel, a channel's
+  rows in order — instead of one delivery after another, so a slow SMS no
+  longer delays a Telegram message. `POST /v1/fire` and the UI test buttons
+  are unchanged: they still return the first attempt's outcome. A rule fire's
+  log row has no `dispatch_latency_ms` (the attempts carry their duration).
+- **A delivery due "now" is due at once on MySQL.** `DATETIME` rounds
+  microseconds, so its due time could be stored up to 0.5 s in the future and
+  the worker found it not yet due, sending it only at its next poll (10 s
+  later) — incident notices and escalations had that delay already. "Due now"
+  is now stored truncated to the second.
+
 ### Added
 
 - **Operations report — `GET /v1/reports/operations?days=7`** (scope `read`)

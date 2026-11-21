@@ -353,10 +353,10 @@ lose one. The pieces, in the order a fire passes through them:
 | Step | File | What happens |
 |------|------|--------------|
 | 1. Persist | `app/core/dispatcher.py` | One transaction commits the `notifications_log` row, one `deliveries` row per routed channel (with the destination config and adapter kind **frozen** at that moment), the dedup claim (`dedup_claims.py`) and the per-type throttle reservation (`gating.py`). Nothing is sent before this commit. |
-| 2. First attempt | `app/core/dispatcher.py` | Sends to all channels in parallel, inline, bounded by `FIRST_ATTEMPT_BUDGET_SEC` (45 s). Each row is leased for `FIRST_ATTEMPT_LEASE_SEC` (60 s) so the worker cannot pick it up while the attempt is in flight. Channels that finish inside the budget keep their result; unfinished ones stay `pending`. |
+| 2. First attempt | `app/core/dispatcher.py` / `delivery_worker.py` | **Rule fires, incident notices and the `rule_auto_disabled` alert** (`background_only`): the rows are due at once and unleased, and the dispatcher wakes the worker (`DeliveryWorker.wake`), which makes the first attempt. **`POST /v1/fire` and the UI test buttons**: the dispatcher sends to all channels in parallel, inline, bounded by `FIRST_ATTEMPT_BUDGET_SEC` (45 s); each row is leased for `FIRST_ATTEMPT_LEASE_SEC` (60 s) so the worker cannot pick it up while the attempt is in flight. Channels that finish inside the budget keep their result; unfinished ones stay `pending`. |
 | 3. Send | `app/channels/manager.py` | Per channel: circuit breaker (`circuit_breaker.py`) and rate limiter (`rate_limiter.py`) decide whether to attempt at all, then the adapter's `send()` runs under a hard `adapter_send_timeout_sec` ceiling (30 s). Outbound HTTP goes through `app/utils/safe_http.py`. |
 | 4. Record | `app/core/outbox.py` | `apply_attempt` marks the delivery `sent`, or schedules a retry with exponential backoff (30 s, 60 s, 120 s, … capped at 1 h), or marks it `failed` after `MAX_ATTEMPTS` (5) or on a permanent error (channel missing/disabled). A channel that was *not attempted* (breaker open, rate-limited) is **deferred** via `apply_deferral`: retried in 30 s without consuming an attempt, and given up only when the delivery is older than `MAX_DELIVERY_AGE_SEC` (1 h). An adapter can also report **backpressure** (`SendResult.retry_after`, from a 429 / 503 `Retry-After`): deferred by exactly that long, breaker untouched — and a **permanent** refusal (`SendResult.permanent`, a 4xx such as 422): failed at once, breaker untouched. |
-| 5. Retry | `app/core/delivery_worker.py` | A background loop claims due `pending` rows (lease-based compare-and-set, one commit per delivery) and repeats steps 3–4 with the frozen config. This is also what recovers a fire whose first attempt was cut short by a crash or restart. |
+| 5. Worker | `app/core/delivery_worker.py` | A background loop — woken by a background fire, otherwise every 10 s — claims due `pending` rows (lease-based compare-and-set, one commit per delivery) and repeats steps 3–4 with the frozen config. It runs one **lane per channel** (up to `MAX_LANES` = 8 at once, each with its own session; one at a time on SQLite): channels in parallel, a channel's rows in due order, so a slow SMS never delays a Telegram message and a "resolved" never overtakes its "firing" on one channel. This is also what recovers a fire whose first attempt was cut short by a crash or restart. |
 | 6. Roll up | `app/core/outbox.py` | `apply_rollup_to_log` folds the per-channel states into the log row's `delivery_status`, `dispatched_to` and `failed_channels`. When every channel has failed terminally, the dedup claim and throttle reservation are released so the next identical fire is not swallowed. The first successful channel counts the fire exactly once (`gating.account_first_success`). A resolve and a settling worker can each write the rollup from an older snapshot; every worker tick re-rolls a notification left `pending` with no pending channel (`DeliveryWorker.repair_rollups`). |
 
 Things that follow from this design:
@@ -370,11 +370,12 @@ Things that follow from this design:
   half-open breaker probe or let the worker re-send an in-flight delivery.
 - All of it assumes **one process** (see `docs/DEPLOY.md`): the breaker,
   rate limiter and rule engine are in-memory per process.
-- Dispatch is not asynchronous: `fire()` returns after the first attempt
-  (or its 45 s budget), and `POST /v1/fire` waits for it. Incident notices
-  (firing and recovery of an episode) pass `background_only` and leave the
-  send to the delivery worker, but a plain rule fire is sent inline from the
-  engine's loop, so a slow channel holds up every other rule for that long.
+- The engine never waits for a send: a plain rule fire, like an incident
+  notice, passes `background_only` and leaves the send to the woken worker
+  (week audit 2026-11-21, stage B). `POST /v1/fire` and the UI test buttons
+  still wait for the first attempt (or its 45 s budget), because they show
+  its outcome. Lanes of one notification settle its siblings from separate
+  sessions; the rollup repair above closes that race on the same tick.
   Health reports a loop that has not come round for 180 s as engine
   `degraded` (`engine_stalled`, `app/core/health.py`); readiness deliberately
   stays `200`, because an unhealthy container would drop out of the reverse

@@ -31,12 +31,15 @@ p99 dispatch latencies for Telegram/SMS/email depend on upstream;
 budgets are alertd-internal only. `dispatch_latency_ms` in the log
 includes upstream wait.
 
-Dispatch is not asynchronous: the first attempt is sent inline, to all
+The rule engine never waits for a send (since 1.4): a rule fire commits its
+log row and deliveries and wakes the delivery worker, which sends in one lane
+per channel — channels in parallel, one channel's rows in order — so a slow
+channel delays neither other rules nor other channels. `POST /v1/fire` and
+the admin UI's test buttons still make the first attempt inline, to all
 channels in parallel, bounded by `FIRST_ATTEMPT_BUDGET_SEC` (45 s,
-`app/core/outbox.py`); what does not finish in time is left to the delivery
-worker. `POST /v1/fire` returns only after that attempt. Incident notices
-(`background_only`) skip it, but a plain rule fire runs it inside the rule
-engine's loop, so a slow channel delays every other rule for that long.
+`app/core/outbox.py`), because their callers read its outcome; what does not
+finish in time is left to the worker. A fire the worker sends first has no
+`dispatch_latency_ms`; the per-attempt duration is in `delivery_attempts`.
 After 180 s without a turn, health reports engine `degraded`
 (`engine_stalled`); readiness deliberately stays `200` (see
 `ARCHITECTURE.md`, Delivery path).

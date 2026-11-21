@@ -416,8 +416,12 @@ async def fire(envelope: FireEnvelope, session: AsyncSession) -> DispatchResult:
 
     if envelope.background_only:
         from ..metrics import FIRES_TOTAL
+        from .delivery_worker import get_delivery_worker
 
         FIRES_TOTAL.labels(type=template.type, severity=template.severity.value, suppressed="false").inc()
+        # The rows are committed and due now: send them without waiting for
+        # the worker's next poll.
+        get_delivery_worker().wake()
         return DispatchResult(
             id=notif_id, dispatched=False, channels=[], suppressed_reason=None,
             status="pending", title=title, message=message, severity=template.severity.value,

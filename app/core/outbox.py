@@ -102,7 +102,12 @@ def enqueue(
             state=DeliveryState.pending,
             attempts=0,
             created_at=now,
-            next_attempt_at=now if purpose == "escalation" or background_only else due,
+            # "Due now" truncated to the second: MySQL DATETIME ROUNDS the
+            # microseconds, so a raw now could be stored up to 0.5 s in the
+            # future and the worker woken right after the commit would find
+            # the row not yet due — and send it only at its next poll, 10 s
+            # later (stage B, found by rules_sim persist_flap).
+            next_attempt_at=now.replace(microsecond=0) if purpose == "escalation" or background_only else due,
             # Lease the row for the dispatcher's synchronous first attempt,
             # strictly LONGER than the grace window so the worker can't claim
             # it the instant it comes due while the first attempt may still be

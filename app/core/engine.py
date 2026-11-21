@@ -697,6 +697,12 @@ class RuleEngine:
                 rule_id=rt.rule.id,
                 inhibited_by_active=self._active_inhibitor(rt, now),
                 reoccurrence=rt.false_since_fire,
+                # Commit the intent and leave the send to the delivery worker
+                # (woken at once): a slow channel must not hold up the
+                # evaluation of every other rule (week audit 2026-11-21,
+                # stage B). Gating, dedup and the log row are decided here,
+                # so dispatched / suppressed_reason below mean what they did.
+                background_only=True,
             )
             rt.false_since_fire = False
             try:
@@ -978,6 +984,7 @@ class RuleEngine:
             },
             test=False,
             source="engine-meta",
+            background_only=True,  # the engine never waits for a send (stage B)
         )
         try:
             async for s in get_session():

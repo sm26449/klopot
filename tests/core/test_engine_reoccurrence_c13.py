@@ -20,6 +20,7 @@ from unittest.mock import patch
 from sqlalchemy import select
 
 from app.channels.manager import DispatchOutcome
+from app.core.delivery_worker import DeliveryWorker
 from app.core.engine import RuleEngine
 from app.core.state_cache import StateCache
 from app.db import get_session_factory
@@ -82,6 +83,7 @@ async def test_a_reoccurrence_inside_the_throttle_window_gets_its_own_row(
         for value in (True, True, True, False, True, True):
             await engine._cache.set("door_open", value)
             await engine._eval_rule(rt, now=time.monotonic())
+            await DeliveryWorker().tick()   # woken by the fire in production (stage B)
     rows = await _rows()
     assert [r.suppressed_reason.value if r.suppressed_reason else None for r in rows] == [
         None, "throttled", "throttled",

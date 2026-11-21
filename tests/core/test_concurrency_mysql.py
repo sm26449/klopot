@@ -147,3 +147,69 @@ async def test_concurrent_distinct_fires_of_one_type_all_land(db_session, make_t
             select(NotificationLog.id).where(NotificationLog.type == t.type)
         )).scalars().all()
     assert len(rows) == rounds * width, f"expected {rounds * width} stored notifications, got {len(rows)}"
+
+
+async def test_worker_lanes_send_each_channel_once_and_settle_the_rollup(db_session, make_template, make_channel):
+    """Stage B: background fires to three channels, sent by the worker in one
+    lane per channel (separate sessions, at the same time). Each delivery goes
+    out once, and every notification ends `sent` even though its siblings were
+    settled by different lanes (the rollup repair closes that race)."""
+    from app.db import session as session_module
+
+    t = make_template(min_repeat_min=0)
+    chans = [make_channel(name=f"lane_{i}", kind=ChannelKind.ui) for i in range(3)]
+    db_session.add_all([t, *chans])
+    await db_session.flush()
+    db_session.add_all([TemplateChannel(template_id=t.id, channel_id=c.id, severity_min=Severity.info, enabled=True)
+                        for c in chans])
+    await db_session.commit()
+
+    ids = []
+    for k in range(4):
+        async with session_module._session_factory() as s:
+            r = await fire(FireEnvelope(type=t.type, context={"k": k}, background_only=True), s)
+            await s.commit()
+            ids.append(r.id)
+
+    sends: list[tuple[str, str]] = []
+
+    async def _ok_counting(self, notif, channel_names, session, **_kw):
+        await asyncio.sleep(0.05)
+        sends.extend((notif.id, c) for c in channel_names)
+        return DispatchOutcome(succeeded=list(channel_names), failed={})
+
+    with patch("app.channels.manager.ChannelManager.dispatch", new=_ok_counting):
+        worker = DeliveryWorker()
+        assert worker._lane_limit(db_session) == DeliveryWorker.MAX_LANES
+        assert await worker.tick() == 12
+
+    assert len(sends) == len(set(sends)) == 12
+    async with session_module._session_factory() as s:
+        rows = (await s.execute(select(NotificationLog).where(NotificationLog.id.in_(ids)))).scalars().all()
+        assert sorted(r.delivery_status.value for r in rows) == ["sent"] * 4
+        assert all(r.success_counted for r in rows)
+
+
+async def test_a_background_delivery_is_due_at_once_despite_datetime_rounding(db_session, make_template, make_channel):
+    """MySQL DATETIME rounds microseconds: a delivery enqueued at T.9 must not
+    be stored as T+1 — the worker woken right after the commit (still at T.9)
+    would find it not due and send it only at its next poll, 10 s later."""
+    from app.core import delivery_worker as worker_module
+    from app.core import dispatcher as dispatcher_module
+    from app.core import outbox as outbox_module
+    from app.db import session as session_module
+
+    t, _ = await _seed_template(db_session, make_template, make_channel)
+    late_in_a_second = utc_now().replace(microsecond=900_000)
+    with patch.object(outbox_module, "utc_now", lambda: late_in_a_second), \
+         patch.object(dispatcher_module, "utc_now", lambda: late_in_a_second, create=True):
+        async with session_module._session_factory() as s:
+            r = await fire(FireEnvelope(type=t.type, context={"k": "round"}, background_only=True), s)
+            await s.commit()
+    with patch.object(worker_module, "utc_now", lambda: late_in_a_second), \
+         patch("app.channels.manager.ChannelManager.dispatch", new=_ok):
+        async with session_module._session_factory() as s:
+            assert await DeliveryWorker()._process_due(s) == 1, "the woken worker did not find the row due"
+    async with session_module._session_factory() as s:
+        d = (await s.execute(select(Delivery).where(Delivery.notification_id == r.id))).scalar_one()
+        assert d.state.value == "sent"
