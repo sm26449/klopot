@@ -20,6 +20,12 @@ adheres to [Semantic Versioning](https://semver.org/).
   engine's bookkeeping writes (`last_evaluated_at`, `last_fired_at`, the
   eval-error counters, `fire_count_lifetime`) bumped it, so in production
   every rule looked edited within the last minute.
+- **Short input outages are recorded.** An MQTT or HTTP-poll input now
+  reports a lost or restored link the moment it happens; before, the input
+  manager sampled health every 15 s, so a broker drop that reconnected
+  within a second never reached the activity log (`system_events` had two
+  rows in a week of production). The event that ends an outage says how long
+  it lasted, and input events now carry the input's id.
 
 ## [Unreleased]
 

@@ -132,6 +132,13 @@ Written **only on state changes**, never per tick or per message.
 A rule with no data for a tick ("missing input") is not an error and
 writes no event; only real evaluation errors open an `eval_error`.
 
+An MQTT or HTTP-poll input reports its link itself, the moment it connects or
+loses it, so an outage that recovers within a second is recorded too; the
+manager's 15 s tick is only a safety net (both write through one recorder, so
+nothing is doubled). The `recovered` / `connected` event that ends an outage
+says how long it lasted: `down 4 min 05 s (MqttError)`. An input that is
+healthy when first seen writes nothing.
+
 | Column | Type | Notes |
 |--------|------|-------|
 | `id` | BIGINT PK | |
@@ -139,7 +146,7 @@ writes no event; only real evaluation errors open an `eval_error`.
 | `source_kind` | VARCHAR(16) | `input`, `rule`, `channel`, `push_device` |
 | `source_id`, `source_name` | | |
 | `event` | VARCHAR(32) | input `connected` / `disconnected` / `error` / `recovered`; rule `eval_error` / `eval_recovered` / `auto_disabled`; channel `breaker_open` / `breaker_closed`; push_device `device_removed` (the push service said gone) / `device_disabled` (20 failures in a row) |
-| `detail` | VARCHAR(500) NULL | redacted error text |
+| `detail` | VARCHAR(500) NULL | redacted error text; for an input's `recovered` / `connected`, the outage length |
 
 ## What is never stored
 

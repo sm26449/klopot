@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -51,6 +52,9 @@ class InputManager:
         self._adapters: dict[str, BaseInput] = {}  # by input.name
         # Last seen (connected, error) per input — activity-log transitions.
         self._input_state: dict[str, tuple[bool, str | None]] = {}
+        # When each input that is down now went down (monotonic) — the
+        # "recovered" event says how long the outage lasted.
+        self._down_since: dict[str, float] = {}
         self._started: bool = False
         self._sched_task: asyncio.Task[None] | None = None
         # Serialize reloads so two concurrent CRUD-triggered reloads can't
@@ -133,26 +137,49 @@ class InputManager:
                 logger.exception("schedule evaluation tick failed")
 
     def _note_input_transitions(self) -> None:
-        """Activity log: an input connecting, dropping or erroring — recorded
-        on the change only, never per tick (docs/ACTIVITY_LOG.md)."""
-        from .activity import record_event
-
-        seen = self._input_state
+        """Safety net on the scheduler tick: an adapter that does not report
+        its link itself (or a report that was missed) is still caught here.
+        Recorded on the change only, never per tick (docs/ACTIVITY_LOG.md)."""
         for name, a in list(self._adapters.items()):
             h = a.health()
-            now = (bool(h.get("connected")), h.get("error") or None)
-            before = seen.get(name)
-            seen[name] = now
-            if before == now or (before is None and now[0]):
-                continue  # unchanged, or healthy at first sight
-            if now[0]:
-                event = "recovered" if before and before[1] else "connected"
-            else:
-                event = "error" if now[1] else "disconnected"
-            record_event(source_kind="input", source_name=name, event=event, detail=now[1],
-                         source_id=getattr(a, "input_id", None))
-        for gone in set(seen) - set(self._adapters):
-            seen.pop(gone, None)
+            self._note_link(name, bool(h.get("connected")), h.get("error") or None,
+                            source_id=getattr(a, "input_id", None))
+        for gone in set(self._input_state) - set(self._adapters):
+            self._input_state.pop(gone, None)
+            self._down_since.pop(gone, None)
+
+    def _link_callback(self, input_id: int) -> Any:
+        def report(name: str, connected: bool, error: str | None) -> None:
+            self._note_link(name, connected, error or None, source_id=input_id)
+        return report
+
+    def _note_link(self, name: str, connected: bool, error: str | None,
+                   *, source_id: int | None = None) -> None:
+        """Activity log: an input connecting, dropping or erroring. Called by
+        the adapter the moment it happens (W-02) and by the tick; the last
+        state per input makes both idempotent."""
+        from .activity import record_event
+
+        now = (connected, error)
+        before = self._input_state.get(name)
+        self._input_state[name] = now
+        if before == now or (before is None and connected):
+            return  # unchanged, or healthy at first sight
+        detail: str | None
+        if connected:
+            event = "recovered" if before and before[1] else "connected"
+            since = self._down_since.pop(name, None)
+            detail = None
+            if since is not None:
+                detail = f"down {_fmt_duration(time.monotonic() - since)}"
+                if before and before[1]:
+                    detail += f" ({before[1]})"
+        else:
+            event = "error" if error else "disconnected"
+            self._down_since.setdefault(name, time.monotonic())
+            detail = error
+        record_event(source_kind="input", source_name=name, event=event, detail=detail,
+                     source_id=source_id)
 
     async def reload(self) -> None:
         """Hot reload — re-read DB, update resolver + adapter filters,
@@ -282,6 +309,8 @@ class InputManager:
                     config=new_config,
                     on_value=self._on_value_for(row.id),
                 )
+                adapter.input_id = row.id
+                adapter.on_link_change = self._link_callback(row.id)
                 await adapter.start()
                 self._adapters[name] = adapter
                 logger.info("Adapter %s started (kind=%s)", name, kind_str)
@@ -289,6 +318,16 @@ class InputManager:
             # Push fresh topic filters
             filters = self._resolver.topic_filter_for_input("mqtt")
             await self._adapters[name].update_topics(filters)
+
+
+def _fmt_duration(sec: float) -> str:
+    """12 s / 4 min 05 s / 2 h 03 min — for the "recovered" event detail."""
+    s = max(0, round(sec))
+    if s < 60:
+        return f"{s} s"
+    if s < 3600:
+        return f"{s // 60} min {s % 60:02d} s"
+    return f"{s // 3600} h {s % 3600 // 60:02d} min"
 
 
 def _var_to_mapping(v: Variable) -> VarMapping | None:

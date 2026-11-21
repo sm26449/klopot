@@ -186,6 +186,7 @@ class MQTTSubscriber(BaseInput):
                     self._connected = True
                     self._last_error = None
                     backoff = 1.0
+                    self._report_link(True)
                     # Subscribe to the configured filters only (audit D1-02),
                     # never '#': unrelated topics must not enter the bounded
                     # queue. Each subscribe is also spec-guaranteed retained
@@ -226,6 +227,7 @@ class MQTTSubscriber(BaseInput):
                 # string can carry the connection URL/credentials. The full
                 # detail stays in debug logs (audit A-07).
                 self._last_error = str(e) if isinstance(e, _BrokerBlocked) else type(e).__name__
+                self._report_link(False, self._last_error)
                 logger.warning(
                     "MQTT %s disconnected: %s — reconnecting in %.1fs",
                     self.name, type(e).__name__, backoff,
