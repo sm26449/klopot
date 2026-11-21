@@ -25,7 +25,7 @@ OUTBOX_OVERDUE_SEC = 120
 
 # Components whose failure means the service is not doing its job — a "down"
 # here fails readiness (503), not just the informational /health body.
-ESSENTIAL = frozenset({"database", "engine", "delivery"})
+ESSENTIAL = frozenset({"database", "engine", "delivery", "instance"})
 
 
 class ComponentHealth(BaseModel):
@@ -81,12 +81,27 @@ def engine_component() -> ComponentHealth:
     return task_component(True, "rule engine")
 
 
+def instance_component() -> ComponentHealth:
+    """``down`` on a standby: another instance holds the database's instance
+    lock, so this one runs no background component (stage C4). Readiness then
+    answers 503 with the reason, which also keeps a reverse proxy that follows
+    health from routing to it."""
+    from .instance_lock import get_instance_lock
+
+    lock = get_instance_lock()
+    if lock.held:
+        return ComponentHealth(status="ok", detail="active instance", code="instance_active")
+    return ComponentHealth(status="down", detail=f"standby: {lock.detail or 'instance lock not held'}",
+                           code="instance_standby", params={"detail": lock.detail or ""})
+
+
 async def background_components() -> dict[str, ComponentHealth]:
     """Liveness of the essential background tasks + outbox backlog (F32)."""
     from .delivery_worker import get_delivery_worker
     from .schedule_service import get_schedule_service
 
     comps: dict[str, ComponentHealth] = {
+        "instance": instance_component(),
         "engine": engine_component(),
         "scheduler": task_component(get_schedule_service().is_alive(), "scheduler"),
         "delivery": task_component(get_delivery_worker().is_alive(), "delivery worker"),

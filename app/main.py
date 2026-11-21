@@ -12,6 +12,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
 
 from alembic.config import Config as AlembicConfig
 from fastapi import FastAPI, Request
@@ -100,6 +101,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from .core.supervisor import ENGINE_STALL_RESTART_SEC, Component, get_supervisor
 
     supervisor = get_supervisor()
+    # One active instance per database (app/core/instance_lock.py): without the
+    # lock this one is a standby — API only — until the active one goes away.
+    await supervisor.acquire()
     engine = get_engine()
     for component in (
         # Input manager — connects MQTT, builds resolver, starts adapters
@@ -116,33 +120,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                   get_delivery_worker().is_alive),
     ):
         await supervisor.add(component)
-    await supervisor.start()
 
-    # Telegram action reception is opt-in on each dedicated bot channel.
-    try:
-        from .core.telegram_service import get_telegram_service
-
-        await get_telegram_service().start()
-    except Exception:
-        logger.exception("Telegram action service failed to start")
-
-    # Provider lifecycle — cancel / poll Pushover emergency receipts (0029).
-    try:
-        from .core.provider_lifecycle import get_provider_lifecycle_service
-
-        await get_provider_lifecycle_service().start()
-    except Exception:
-        logger.exception("Provider lifecycle service failed to start")
-
-    # Kurier watchdog ping (ADR-0003) — idle unless a kurier channel has it on.
-    try:
-        from .core.kurier_watchdog import get_kurier_watchdog
-
-        await get_kurier_watchdog().start()
-    except Exception:
-        logger.exception("Kurier watchdog failed to start")
-
-    # 6b. Activity log writer — batches request / attempt / event rows
+    # 6b. Activity log writer — batches request / attempt / event rows. Per
+    #     process: a standby logs its own requests too.
     try:
         from .core.activity import get_activity_writer
 
@@ -150,29 +130,30 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     except Exception:
         logger.exception("Activity log writer failed to start; activity rows will queue and drop")
 
-    # 7. Retention sweep — hourly background task pruning old log + audit rows
-    try:
-        from .core.retention import get_retention_service
+    # 7. Services with external effects — only on the active instance (the
+    #    instance lock gates them; a standby would double every page, digest,
+    #    Telegram poll and retention sweep). Not restarted by the supervisor,
+    #    and one of them failing never ends the process (essential=False).
+    from .core.digest import get_digest_service
+    from .core.escalation import get_escalation_service
+    from .core.kurier_watchdog import get_kurier_watchdog
+    from .core.provider_lifecycle import get_provider_lifecycle_service
+    from .core.retention import get_retention_service
+    from .core.telegram_service import get_telegram_service
 
-        await get_retention_service().start()
-    except Exception:
-        logger.exception("Retention service failed to start; logs will grow unbounded")
+    def _gated(name: str, service: Any) -> Component:
+        return Component(name, service.start, service.stop, lambda: True, essential=False)
 
-    # 7b. Escalation — re-page unacked criticals once after N minutes
-    try:
-        from .core.escalation import get_escalation_service
-
-        await get_escalation_service().start()
-    except Exception:
-        logger.exception("Escalation service failed to start; unacked criticals won't re-page")
-
-    # 7c. Daily suppressed-alerts digest
-    try:
-        from .core.digest import get_digest_service
-
-        await get_digest_service().start()
-    except Exception:
-        logger.exception("Digest service failed to start")
+    for component in (
+        _gated("telegram", get_telegram_service()),             # action reception, opt-in per bot
+        _gated("lifecycle", get_provider_lifecycle_service()),  # Pushover receipts / cancel (0029)
+        _gated("kurier_watchdog", get_kurier_watchdog()),       # ADR-0003, idle unless enabled
+        _gated("retention", get_retention_service()),           # hourly pruning
+        _gated("escalation", get_escalation_service()),         # re-page unacked criticals
+        _gated("digest", get_digest_service()),                 # daily suppressed digest
+    ):
+        await supervisor.add(component)
+    await supervisor.start()
 
     # 8. Channel-breaker state publisher — every 30s snapshots
     #    CircuitBreaker._state into the state cache so the rule
@@ -271,6 +252,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await get_channel_manager().close()
     except Exception:
         logger.exception("Output channel shutdown failed")
+    try:
+        from .core.instance_lock import get_instance_lock
+
+        # Last, after every component stopped: a standby takes over at once.
+        await get_instance_lock().release()
+    except Exception:
+        logger.exception("Instance lock release failed")
     await dispose_engine()
     logger.info("alertd shutting down")
 

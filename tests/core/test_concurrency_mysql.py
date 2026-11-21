@@ -213,3 +213,26 @@ async def test_a_background_delivery_is_due_at_once_despite_datetime_rounding(db
     async with session_module._session_factory() as s:
         d = (await s.execute(select(Delivery).where(Delivery.notification_id == r.id))).scalar_one()
         assert d.state.value == "sent"
+
+
+async def test_one_instance_lock_per_database(db_session):
+    """Stage C4: the first instance takes the database's instance lock, the
+    second is a standby; when the first lets go (or its connection dies) the
+    second takes over."""
+    from app.core.instance_lock import InstanceLock
+
+    first, second = InstanceLock(), InstanceLock()
+    try:
+        assert await first.try_acquire() is True
+        assert await second.try_acquire() is False
+        assert "another instance holds klopot:active:" in (second.detail or "")
+        assert await first.verify() is True
+        assert await second.verify() is False
+
+        await first._drop()                     # the active process's connection dies
+        assert await second.try_acquire() is True
+        assert await first.verify() is False    # lost: another instance has it
+        assert first.held is False
+    finally:
+        await first.release()
+        await second.release()

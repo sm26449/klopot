@@ -31,16 +31,29 @@ In `Dockerfile`:
 gunicorn ... --workers 1 ...
 ```
 
-`docker-compose.yml` starts one `alertd` container. That is a convention,
-not a lock: nothing stops `--scale alertd=2`, or a second container
-started by hand against the same database, and it would evaluate the same
-rules and notify twice. Do not do that.
+`docker-compose.yml` starts one `alertd` container — and, since 1.4, a lock
+enforces it per database (`app/core/instance_lock.py`, ADR-0007): the first
+process takes the MySQL named lock `klopot:active:<database>` (`GET_LOCK`) on
+a dedicated connection and is the **active** instance. Any other process on
+the same database — `--scale alertd=2`, a second container started by hand,
+a restored copy pointed at production — is a **standby**: it serves the API
+and the admin UI but starts no background component (rule engine, delivery
+worker, scheduler, inputs, Telegram actions, escalation, digest, retention,
+Kurier watchdog), and `/v1/health/ready` answers 503 with
+`instance: down — standby: another instance holds …`. The lock belongs to the
+connection, so it frees itself when the active process dies; a standby
+checks every 15 s and takes over. An active instance that finds the lock in
+another's hands stands down: it ends itself (`ALERTD_EXIT_ON_COMPONENT_FAILURE`,
+default) or stops its components. `POST /v1/fire` on a standby still sends
+inline — point clients at one instance. SQLite has no lock (one process by
+construction).
 
 If a deployment ever needs HA, the right path is:
 
 1. **Active/passive with leader election.** Two replicas, only the
-   leader runs the engine. DB-based lease (heartbeat to a
-   `cluster_lease` table) determines the leader.
+   leader runs the engine — the instance lock above already gives this
+   for the background work; what is missing is routing requests to the
+   active one only.
 2. **Sharded rules.** Each replica owns a subset of rules
    (consistent hash on `rule.id`). Reduces blast radius of one
    replica failing.

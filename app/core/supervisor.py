@@ -22,6 +22,15 @@ itself with SIGTERM — a clean shutdown, after which gunicorn starts a fresh
 worker (or Docker the container). Every step is a ``component`` system event
 (activity log, operations report) and counted in
 ``alertd_component_restarts_total``.
+
+One active instance per database (stage C4, ``app/core/instance_lock.py``):
+with a lock, components only start once this instance holds it. Without it
+the instance is a standby — API only — and takes over when the lock frees.
+An active instance that loses the lock to another one stands down: it ends
+itself (``ALERTD_EXIT_ON_COMPONENT_FAILURE``) or stops its components.
+Non-essential components (Telegram actions, escalation, digest, …) are only
+gated by the lock: they are not restarted, and giving one up never ends the
+process.
 """
 from __future__ import annotations
 
@@ -33,6 +42,7 @@ import time
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 from ..metrics import COMPONENT_RESTARTS
 
@@ -58,8 +68,11 @@ class Component:
     # Seconds since the component last made progress (the engine), or None.
     stalled_for: Callable[[], float] | None = None
     stall_limit: float | None = None
+    # Essential: watched, restarted, and giving it up ends the process.
+    # Otherwise only started / stopped with the instance lock.
+    essential: bool = True
     # Runtime state, owned by the supervisor.
-    state: str = "new"            # new | running | start_failed | gave_up
+    state: str = "new"            # new | standby | running | start_failed | gave_up
     first_failure: float | None = None
     next_try: float = 0.0
     backoff: float = 1.0
@@ -69,8 +82,11 @@ class Component:
 class Supervisor:
     def __init__(self, *, exit_on_failure: bool = True,
                  clock: Callable[[], float] = time.monotonic,
-                 exit_process: Callable[[], None] | None = None) -> None:
+                 exit_process: Callable[[], None] | None = None,
+                 lock: Any = None) -> None:
         self._components: dict[str, Component] = {}
+        # An InstanceLock (try_acquire / verify / held / detail), or None.
+        self._lock = lock
         self._exit_on_failure = exit_on_failure
         self._clock = clock
         self._exit_process = exit_process or _terminate_self
@@ -80,10 +96,29 @@ class Supervisor:
 
     # ── Lifecycle ──────────────────────────────────────────────────
 
+    async def acquire(self) -> bool:
+        """Take the instance lock before the components are added (the
+        lifespan). False: this instance starts as a standby."""
+        if self._lock is None:
+            return True
+        if await self._lock.try_acquire():
+            return True
+        logger.warning("standby: %s — background components stay stopped", self._lock.detail)
+        _event("instance", "standby", self._lock.detail)
+        return False
+
+    @property
+    def active(self) -> bool:
+        return self._lock is None or bool(self._lock.held)
+
     async def add(self, component: Component) -> None:
         """Register and start a component now (the lifespan's start order).
-        A failed start is retried by the loop instead of being given up."""
+        A failed start is retried by the loop instead of being given up. On a
+        standby it waits until this instance becomes active."""
         self._components[component.name] = component
+        if not self.active:
+            component.state = "standby"
+            return
         await self._try_start(component, first=True)
 
     async def start(self) -> None:
@@ -124,12 +159,16 @@ class Supervisor:
     # ── One round ──────────────────────────────────────────────────
 
     async def check(self) -> None:
+        if self._lock is not None and not await self._check_lock():
+            return
         for c in list(self._components.values()):
-            if c.state == "gave_up":
+            if c.state in ("gave_up", "standby"):
                 continue
             if c.state == "start_failed":
                 if self._clock() >= c.next_try:
                     await self._try_start(c)
+                continue
+            if not c.essential:
                 continue
             if not c.alive():
                 await self._restart(c, reason="died", detail=f"{c.name} task is not running")
@@ -138,6 +177,37 @@ class Supervisor:
                 if stalled > c.stall_limit:
                     await self._restart(c, reason="stalled",
                                         detail=f"{c.name} made no progress for {int(stalled)} s")
+
+    async def _check_lock(self) -> bool:
+        """True when this instance is (still, or now) the active one."""
+        lock = self._lock
+        if not lock.held:
+            if not await lock.try_acquire():
+                return False
+            logger.warning("this instance is now active: starting the background components")
+            _event("instance", "active", "took the instance lock")
+            for c in self._components.values():
+                if c.state == "standby":
+                    c.backoff, c.first_failure = 1.0, None
+                    await self._try_start(c)
+            return True
+        if await lock.verify():
+            return True
+        # Another instance holds it now: this one must not keep sending.
+        logger.critical("instance lock lost: %s", lock.detail)
+        _event("instance", "lost", lock.detail)
+        if self._exit_on_failure and not self._exiting:
+            self._exiting = True
+            self._exit_process()
+            return False
+        for c in self._components.values():
+            if c.state in ("running", "start_failed"):
+                try:
+                    await asyncio.wait_for(c.stop(), timeout=STOP_TIMEOUT_SEC)
+                except Exception:
+                    logger.exception("%s did not stop cleanly while standing down", c.name)
+            c.state = "standby"
+        return False
 
     # ── Internals ──────────────────────────────────────────────────
 
@@ -185,7 +255,7 @@ class Supervisor:
         COMPONENT_RESTARTS.labels(component=c.name, reason="gave_up").inc()
         logger.critical("%s given up: %s", c.name, why)
         _event(c.name, "gave_up", why)
-        if self._exit_on_failure and not self._exiting:
+        if c.essential and self._exit_on_failure and not self._exiting:
             self._exiting = True
             logger.critical("ending the process so it is started afresh (ALERTD_EXIT_ON_COMPONENT_FAILURE)")
             self._exit_process()
@@ -210,6 +280,8 @@ def get_supervisor() -> Supervisor:
     global _supervisor
     if _supervisor is None:
         from ..config import get_settings
+        from .instance_lock import get_instance_lock
 
-        _supervisor = Supervisor(exit_on_failure=get_settings().exit_on_component_failure)
+        _supervisor = Supervisor(exit_on_failure=get_settings().exit_on_component_failure,
+                                 lock=get_instance_lock())
     return _supervisor

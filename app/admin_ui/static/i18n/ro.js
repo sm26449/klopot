@@ -5,7 +5,7 @@ export default {
   ops: {
     title: "Monitorizare", subtitle: "Cozi, workere de fundal și conexiuni. Se actualizează la fiecare 10 secunde.",
     refresh: "Reîmprospătează", workers: "Workere de fundal", running: "Activ", stopped: "Oprit",
-    worker: { engine: "Motor de reguli", delivery: "Livrare", scheduler: "Planificator", telegram: "Acțiuni Telegram", lifecycle: "Ciclu de viață provideri (Pushover)" },
+    worker: { engine: "Motor de reguli", delivery: "Livrare", scheduler: "Planificator", telegram: "Acțiuni Telegram", lifecycle: "Ciclu de viață provideri (Pushover)", supervisor: "Supervizor" },
     queues: "Cozi persistente", queue: "Coadă", pending: "În așteptare", overdue: "Întârziate", oldest: "Cea mai veche", failed: "Eșuate",
     queueNames: { deliveries: "Livrări", actions: "Acțiuni locale", provider: "Actualizări furnizor" },
     queueHint: "Întârziat: peste 120 de secunde de la încercarea programată, fără rezervări active. Eșecurile includ istoricul păstrat.",
@@ -84,6 +84,7 @@ export default {
     component: {
       service: "Serviciu", database: "Bază de date", mqtt: "Intrări", engine: "Motor de reguli",
       scheduler: "Planificator", delivery: "Livrare", outbox: "Coadă de livrare",
+      instance: "Instanță",
     },
     healthDetail: {
       timezone: "fus orar {tz}",
@@ -92,6 +93,8 @@ export default {
       task_running: "rulează",
       task_stopped: "nu rulează",
       engine_stalled: "blocat de {seconds} s — nicio regulă nu este evaluată",
+      instance_active: "activă (deține lock-ul instanței)",
+      instance_standby: "în așteptare — {detail}; aici nu se evaluează reguli și nu se trimite nimic",
       outbox_clear: "nimic întârziat",
       outbox_overdue: "{count} livrări întârziate cu peste {seconds}s",
       outbox_probe_unavailable: "verificarea cozii nu e disponibilă",

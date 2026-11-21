@@ -8,7 +8,7 @@ export default {
   ops: {
     title: "Operations", subtitle: "Queues, background workers and channel connections. Refreshes every 10 seconds.",
     refresh: "Refresh", workers: "Background workers", running: "Running", stopped: "Stopped",
-    worker: { engine: "Rule engine", delivery: "Delivery", scheduler: "Scheduler", telegram: "Telegram actions", lifecycle: "Provider lifecycle (Pushover)" },
+    worker: { engine: "Rule engine", delivery: "Delivery", scheduler: "Scheduler", telegram: "Telegram actions", lifecycle: "Provider lifecycle (Pushover)", supervisor: "Supervisor" },
     queues: "Durable queues", queue: "Queue", pending: "Pending", overdue: "Overdue", oldest: "Oldest pending", failed: "Failed",
     queueNames: { deliveries: "Deliveries", actions: "Local actions", provider: "Provider updates" },
     queueHint: "Overdue means more than 120 seconds past the scheduled attempt, excluding active leases. Failed counts include retained history.",
@@ -87,6 +87,7 @@ export default {
     component: {
       service: "Service", database: "Database", mqtt: "Inputs", engine: "Rule engine",
       scheduler: "Scheduler", delivery: "Delivery worker", outbox: "Delivery queue",
+      instance: "Instance",
     },
     healthDetail: {
       timezone: "time zone {tz}",
@@ -95,6 +96,8 @@ export default {
       task_running: "running",
       task_stopped: "not running",
       engine_stalled: "stuck for {seconds} s — no rule is being evaluated",
+      instance_active: "active (holds the instance lock)",
+      instance_standby: "standby — {detail}; no rule is evaluated and nothing is sent here",
       outbox_clear: "nothing overdue",
       outbox_overdue: "{count} deliveries overdue by more than {seconds}s",
       outbox_probe_unavailable: "queue check unavailable",

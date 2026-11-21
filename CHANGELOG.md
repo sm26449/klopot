@@ -34,6 +34,15 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **One active instance per database.** The first process takes the MySQL
+  named lock `klopot:active:<database>` and runs the background work; any
+  other process on the same database is a standby — API and admin UI only,
+  readiness 503 with `instance_standby` — and takes over within 15 s when the
+  active one goes away. An active instance that loses the lock stands down.
+  Telegram actions, escalation, digest, retention, provider lifecycle and the
+  Kurier watchdog now start under the supervisor too, on the active instance
+  only (ADR-0007).
+
 - **A supervisor for the essential components** (`app/core/supervisor.py`):
   the input manager, rule engine, scheduler and delivery worker are started
   under it. A failed start is retried (1 s → 60 s, for 10 min) instead of

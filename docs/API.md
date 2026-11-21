@@ -121,7 +121,10 @@ stuck — its loop has not come round for 180 s, so no rule is being evaluated
 — is `degraded` (`code: engine_stalled`), not `down`: readiness stays 200,
 because the container healthcheck probes it and an unhealthy container drops
 out of a proxy's routing (taking `/v1/fire` and the UI with it). The Kurier
-watchdog reports it ([OPERATIONS](OPERATIONS.md#kurier-watchdog)). Use `/v1/version` for a cheap liveness
+watchdog reports it ([OPERATIONS](OPERATIONS.md#kurier-watchdog)). A **standby** — another instance
+holds the database's instance lock ([DEPLOY](DEPLOY.md), since 1.4) — reports
+`instance: down` (`code: instance_standby`) and readiness 503: it evaluates no
+rule and sends nothing in the background. Use `/v1/version` for a cheap liveness
 probe that never touches MySQL/MQTT.
 
 ```json

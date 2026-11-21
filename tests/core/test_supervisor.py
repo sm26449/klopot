@@ -191,3 +191,81 @@ async def test_the_input_manager_can_be_started_again_after_a_failed_start(db_en
     await mgr.start()
     assert calls["n"] == 2 and mgr.is_alive()
     await mgr.stop()
+
+
+# ── One active instance per database (stage C4) ───────────────────
+
+
+class _Lock:
+    """Stands in for InstanceLock."""
+
+    def __init__(self, free: bool) -> None:
+        self.free, self.held, self.detail = free, False, None
+
+    async def try_acquire(self) -> bool:
+        self.held = self.free
+        self.detail = None if self.free else "another instance holds klopot:active:alertd"
+        return self.held
+
+    async def verify(self) -> bool:
+        if not self.free:
+            self.held = False
+        return self.held
+
+
+async def test_a_standby_starts_nothing_until_it_takes_the_lock(db_session):
+    clock, exits, engine, telegram, lock = _Clock(), [], _Fake(), _Fake(), _Lock(free=False)
+    s = Supervisor(exit_on_failure=True, clock=clock, exit_process=lambda: exits.append(True), lock=lock)
+    assert await s.acquire() is False
+    await s.add(engine.component("engine"))
+    await s.add(Component("telegram", telegram.start, telegram.stop, lambda: True, essential=False))
+    await s.check()
+    assert (engine.starts, telegram.starts) == (0, 0)
+    assert s.states() == {"engine": "standby", "telegram": "standby"}
+    lock.free = True                       # the active instance went away
+    await s.check()
+    assert (engine.starts, telegram.starts) == (1, 1) and s.states() == {"engine": "running", "telegram": "running"}
+    assert exits == []
+    events = await _events(db_session)
+    assert ("instance", "standby") in events and ("instance", "active") in events
+
+
+async def test_losing_the_lock_ends_the_process():
+    clock, exits, engine, lock = _Clock(), [], _Fake(), _Lock(free=True)
+    s = Supervisor(exit_on_failure=True, clock=clock, exit_process=lambda: exits.append(True), lock=lock)
+    assert await s.acquire() is True
+    await s.add(engine.component())
+    lock.free = False                      # another instance took it
+    await s.check()
+    assert exits == [True]
+
+
+async def test_losing_the_lock_without_exit_stops_everything_and_waits():
+    clock, exits, engine, lock = _Clock(), [], _Fake(), _Lock(free=True)
+    s = Supervisor(exit_on_failure=False, clock=clock, exit_process=lambda: exits.append(True), lock=lock)
+    await s.acquire()
+    await s.add(engine.component())
+    lock.free = False
+    await s.check()
+    assert (engine.stops, engine.running, s.states(), exits) == (1, False, {"engine": "standby"}, [])
+    lock.free = True
+    await s.check()
+    assert engine.running and s.states() == {"engine": "running"}
+
+
+async def test_a_non_essential_component_is_not_restarted_and_never_ends_the_process():
+    clock, exits, svc = _Clock(), [], _Fake(fail_starts=10_000)
+    s = _supervisor(clock, exits)
+    await s.add(Component("digest", svc.start, svc.stop, lambda: False, essential=False))
+    while s.states()["digest"] == "start_failed":
+        clock.t += sup.START_BACKOFF_MAX_SEC
+        await s.check()
+    assert s.states() == {"digest": "gave_up"} and exits == []
+
+
+async def test_sqlite_always_holds_the_instance_lock(db_engine):
+    from app.core.instance_lock import InstanceLock
+
+    lock = InstanceLock()
+    assert await lock.try_acquire() is True and await lock.verify() is True
+    await lock.release()

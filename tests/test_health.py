@@ -82,7 +82,7 @@ async def test_docs_page_reachable(client: AsyncClient) -> None:
 # Every code a component can report; the admin UI translates each one
 # (i18n `health.detail.<code>`), so a new code needs a string there too.
 HEALTH_CODES = {
-    "timezone", "db_ok", "db_error", "task_running", "task_stopped",
+    "timezone", "db_ok", "db_error", "task_running", "task_stopped", "instance_active", "instance_standby",
     "outbox_clear", "outbox_overdue", "outbox_probe_unavailable",
     "inputs_none", "inputs_optional_only", "inputs_connected", "inputs_partial", "inputs_down",
 }
