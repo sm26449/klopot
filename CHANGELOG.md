@@ -6,6 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [1.4.0] - Unreleased
 
+### Added
+
+- **Operations report — `GET /v1/reports/operations?days=7`** (scope `read`)
+  and `scripts/ops_report.py` (Markdown). Answers, from the database alone:
+  what should have alerted (each rule firing matched to its notification row,
+  the ones without a row listed), what was sent (per channel: deliveries,
+  retries, attempt outcomes, p95 / max duration, last error) and what stayed
+  undelivered or without data (failed and overdue deliveries, input outages
+  with their length, rules in `no_data`). What the production week audit of
+  2026-11-21 did by hand.
+
 ### Fixed
 
 - **Every new episode of a throttled rule leaves a log row.** A plain rule

@@ -151,6 +151,36 @@ Exposes `alertd_fires_total`, `alertd_dispatch_latency_ms`,
 `alertd_dispatch_failures_total`, `alertd_rule_eval_duration_ms`, queue-age
 gauges, `klopot_activity_dropped_total`, and more.
 
+### Operations report — `GET /v1/reports/operations?days=7` (scope `read`)
+
+Three questions over the last `days` days (1–90, default 7), from the database
+only — no in-memory counters, so a restart loses nothing:
+
+1. **What should have alerted** (`expected`): every rule transition to
+   `firing`, matched to the notification row written with it (same rule,
+   2 s before to 60 s after). `outcomes` counts the matched rows by delivery
+   status or suppression reason; `missing` lists firings with no row. The
+   instances of a parametric rule share one rule id, so they are matched
+   together.
+2. **What was sent** (`sent`): notifications by status and suppression reason,
+   the ten most suppressed types, dispatch latency; per channel the deliveries
+   by state, how many needed a retry, attempt outcomes, p95 / max attempt
+   duration and the last error. Channel tests are left out.
+3. **What stayed undelivered, or had no data** (`undelivered`): failed
+   deliveries, overdue pending ones, settled deliveries without an attempt row
+   (the activity log lost a batch), input outages paired from the input events
+   (`started` null = began before the window, `ended` null = still down) and,
+   per rule (and instance), the time spent in `no_data`: periods, total,
+   longest, whether it still lasts and the latest reason — most time first, so
+   a rule that has had no data for days is not hidden behind the one-tick gap
+   every restart leaves.
+
+Lists are capped at 50 (the longest outages first), counts are not. `notes`
+says what the window cannot cover: older than `ALERTD_LOG_RETENTION_DAYS`, or
+before rule run states / input events / delivery attempts were recorded. As Markdown, with exit
+code 1 when something was missed or failed:
+`KLOPOT_API_KEY_FILE=… scripts/ops_report.py --days 7`.
+
 ---
 
 ## Fire a notification

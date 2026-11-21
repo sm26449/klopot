@@ -25,6 +25,7 @@ from . import (
     operations,
     packs,
     push,
+    reports,
     rules,
     schedules,
     settings,
@@ -40,6 +41,7 @@ router.include_router(health.router, tags=["health"])
 router.include_router(auth.router, prefix="/auth", tags=["auth"])
 router.include_router(metrics.router, tags=["metrics"])
 router.include_router(operations.router, tags=["operations"])
+router.include_router(reports.router, prefix="/reports", tags=["reports"])
 router.include_router(state.router, tags=["state"])
 router.include_router(fire.router, tags=["fire"])
 router.include_router(log.router, tags=["log"])

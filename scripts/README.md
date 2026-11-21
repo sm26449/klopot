@@ -15,6 +15,7 @@
 | `_compose_drift.sh` | Sourced by `deploy.sh`: `compose_missing_settings` names the `ALERTD_*` settings the checkout's `docker-compose.yml` passes but a runtime dir's compose configuration does not (an old copy there). |
 | `admin.py` | Admin-account break-glass inside the container: `reset-password`, `unlock`, `list-sessions`, `revoke-sessions`. |
 | `telegram_setup.py` | Discover chat and user IDs for a dedicated bot before enabling polling; run `python -m scripts.telegram_setup`. See `docs/TELEGRAM.md`. |
+| `ops_report.py` | **Operations report as Markdown** from `GET /v1/reports/operations` (docs/API.md): what should have alerted, what was sent, what stayed undelivered. `KLOPOT_URL` (default `http://127.0.0.1:5090`), a read key in `KLOPOT_API_KEY_FILE` or `KLOPOT_API_KEY`, `--days N`; exit 1 when a firing left no row or a delivery failed. |
 | `alertd_cli.py` | Config export / validate / import over the HTTP API (`ALERTD_URL` + `ALERTD_API_KEY` env). Run `python scripts/alertd_cli.py …`. |
 | `seed.py` | **Bootstrap** seed, run automatically at container startup: `ui_default` / `banner_default` channels, default settings, bootstrap admin key and login. |
 

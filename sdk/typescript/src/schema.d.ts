@@ -1061,6 +1061,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/reports/operations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What should have alerted, what was sent, what stayed undelivered
+         * @description Over the last `days` days: rule firing transitions and whether each left a notification row; notifications and per-channel deliveries and attempts; failed deliveries, input outages and rules without data. Read-only; lists are capped at 50 items, counts are not.
+         */
+        get: operations["operations_report_v1_reports_operations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/rules": {
         parameters: {
             query?: never;
@@ -2103,6 +2123,33 @@ export interface components {
             /** Updated At */
             updated_at: string | null;
         };
+        /** ChannelSummary */
+        ChannelSummary: {
+            /** Attempt Outcomes */
+            attempt_outcomes: {
+                [key: string]: number;
+            };
+            /** Attempts */
+            attempts: number;
+            /** By State */
+            by_state: {
+                [key: string]: number;
+            };
+            /** Channel */
+            channel: string;
+            /** Deliveries */
+            deliveries: number;
+            /** Last Error */
+            last_error: string | null;
+            /** Last Error At */
+            last_error_at: string | null;
+            /** Max Ms */
+            max_ms: number | null;
+            /** P95 Ms */
+            p95_ms: number | null;
+            /** Retried */
+            retried: number;
+        };
         /** ChannelUpdate */
         ChannelUpdate: {
             /** Config */
@@ -2251,6 +2298,38 @@ export interface components {
             /** Missing Vars */
             missing_vars?: string[] | null;
         };
+        /** ExpectedSection */
+        ExpectedSection: {
+            /** Firing Transitions */
+            firing_transitions: number;
+            /** Missing */
+            missing: components["schemas"]["FiringWithoutRow"][];
+            /** Outcomes */
+            outcomes: {
+                [key: string]: number;
+            };
+            /** With Notification */
+            with_notification: number;
+            /** Without Notification */
+            without_notification: number;
+        };
+        /** FailedDelivery */
+        FailedDelivery: {
+            /** Attempts */
+            attempts: number;
+            /** Channel */
+            channel: string;
+            /** Created At */
+            created_at: string;
+            /** Error */
+            error: string | null;
+            /** Notification Id */
+            notification_id: string;
+            /** Purpose */
+            purpose: string;
+            /** Type */
+            type: string;
+        };
         /** FailedOperation */
         FailedOperation: {
             /** Attempts */
@@ -2324,6 +2403,20 @@ export interface components {
             suppressed_reason?: string | null;
             /** Title */
             title: string;
+        };
+        /**
+         * FiringWithoutRow
+         * @description A rule went to ``firing`` and no notification row followed.
+         */
+        FiringWithoutRow: {
+            /** At */
+            at: string;
+            /** Instance */
+            instance: string;
+            /** Rule */
+            rule: string;
+            /** Rule Id */
+            rule_id: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -2732,6 +2825,27 @@ export interface components {
             session: components["schemas"]["SessionRead"];
             user: components["schemas"]["UserRead"];
         };
+        /** NotificationSummary */
+        NotificationSummary: {
+            /** By Status */
+            by_status: {
+                [key: string]: number;
+            };
+            /** By Suppressed Reason */
+            by_suppressed_reason: {
+                [key: string]: number;
+            };
+            /** Dispatch Latency Avg Ms */
+            dispatch_latency_avg_ms: number | null;
+            /** Dispatch Latency Max Ms */
+            dispatch_latency_max_ms: number | null;
+            /** Tests */
+            tests: number;
+            /** Top Suppressed */
+            top_suppressed: components["schemas"]["SuppressedType"][];
+            /** Total */
+            total: number;
+        };
         /** OperationsRead */
         OperationsRead: {
             /** Mqtt */
@@ -2750,6 +2864,37 @@ export interface components {
             workers: {
                 [key: string]: boolean;
             };
+        };
+        /** OperationsReport */
+        OperationsReport: {
+            expected: components["schemas"]["ExpectedSection"];
+            /** Notes */
+            notes: string[];
+            sent: components["schemas"]["SentSection"];
+            undelivered: components["schemas"]["UndeliveredSection"];
+            window: components["schemas"]["ReportWindow"];
+        };
+        /**
+         * Outage
+         * @description An input down, or a rule without data. ``started`` is None when it
+         *     began before the window; ``ended`` is None while it still lasts.
+         */
+        Outage: {
+            /** Detail */
+            detail: string | null;
+            /** Duration Sec */
+            duration_sec: number;
+            /** Ended */
+            ended: string | null;
+            /**
+             * Instance
+             * @default
+             */
+            instance: string;
+            /** Name */
+            name: string;
+            /** Started */
+            started: string | null;
         };
         /** PackApply */
         PackApply: {
@@ -3225,6 +3370,15 @@ export interface components {
              */
             present: boolean;
         };
+        /** ReportWindow */
+        ReportWindow: {
+            /** Days */
+            days: number;
+            /** Since */
+            since: string;
+            /** Until */
+            until: string;
+        };
         /** ResolveIncidentRequest */
         ResolveIncidentRequest: {
             /** Reason */
@@ -3365,6 +3519,29 @@ export interface components {
             run_state?: components["schemas"]["RuleRunState"] | null;
             /** Run State Since */
             run_state_since?: string | null;
+        };
+        /**
+         * RuleNoData
+         * @description The time a rule (or one instance of it) spent in ``no_data``.
+         */
+        RuleNoData: {
+            /** Detail */
+            detail: string | null;
+            /**
+             * Instance
+             * @default
+             */
+            instance: string;
+            /** Longest Sec */
+            longest_sec: number;
+            /** Ongoing */
+            ongoing: boolean;
+            /** Periods */
+            periods: number;
+            /** Rule */
+            rule: string;
+            /** Total Sec */
+            total_sec: number;
         };
         /** RulePreview */
         RulePreview: {
@@ -3594,6 +3771,12 @@ export interface components {
             /** Template Type */
             template_type?: string | null;
         };
+        /** SentSection */
+        SentSection: {
+            /** Channels */
+            channels: components["schemas"]["ChannelSummary"][];
+            notifications: components["schemas"]["NotificationSummary"];
+        };
         /** SessionRead */
         SessionRead: {
             /** Created At */
@@ -3745,6 +3928,15 @@ export interface components {
             last_mqtt_ts?: number | null;
             /** Variables */
             variables: components["schemas"]["VarState"][];
+        };
+        /** SuppressedType */
+        SuppressedType: {
+            /** Count */
+            count: number;
+            /** Reason */
+            reason: string;
+            /** Type */
+            type: string;
         };
         /** SystemEventRead */
         SystemEventRead: {
@@ -3928,6 +4120,21 @@ export interface components {
             };
             /** Instance */
             instance?: string | null;
+        };
+        /** UndeliveredSection */
+        UndeliveredSection: {
+            /** Deliveries Without Attempts */
+            deliveries_without_attempts: number;
+            /** Failed */
+            failed: components["schemas"]["FailedDelivery"][];
+            /** Failed Deliveries */
+            failed_deliveries: number;
+            /** Input Outages */
+            input_outages: components["schemas"]["Outage"][];
+            /** Pending Overdue */
+            pending_overdue: number;
+            /** Rule No Data */
+            rule_no_data: components["schemas"]["RuleNoData"][];
         };
         /** UserRead */
         UserRead: {
@@ -6374,6 +6581,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PushTestResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    operations_report_v1_reports_operations_get: {
+        parameters: {
+            query?: {
+                /** @description Window length, ending now. */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsReport"];
                 };
             };
             /** @description Validation Error */
