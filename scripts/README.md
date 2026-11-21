@@ -23,6 +23,7 @@
 
 | Script | Purpose |
 |--------|---------|
+| `lock_deps.sh` + `check_lock.py` | **Pinned dependencies**: `lock_deps.sh` writes `requirements.lock` (exact versions + hashes of `pyproject.toml`'s runtime dependencies, resolved by the image's uv for Python 3.12 / Linux in a throwaway container; keeps existing pins, `--upgrade` moves them). The Dockerfile installs from it with `--require-hashes`. `check_lock.py` (check.sh, CI) fails when the dependency list changed without a new lock. |
 | `check.sh` | **Everything CI runs, locally**: ruff, mypy baseline, pytest (SQLite), node tests, OpenAPI + SDK drift, gitleaks; `--mysql` adds the MySQL gate on a throwaway container, `--e2e` the browser tests. |
 | `e2e.sh` | **Browser end-to-end tests** (`tests/e2e/*.e2e.mjs`, Playwright): builds the image, starts a throwaway fresh install (MySQL 8 + app on a free port), runs first login, every page in EN + RO, a phone viewport and the editors. `--no-build`, `--keep`, `E2E_ONLY=<substring>`. |
 | `rules_sim.sh` + `rules_sim.py` | **Rule engine end to end over MQTT**: a throwaway install + Mosquitto; imports an input, variables, templates and rules, publishes messages in phases and checks every rule's outcome through the API (fires, no_data, stale, computed/aggregate, incidents, inhibition, auto-disable, rendering, the stage-2 functions incl. the sun, write-time checks). `--no-build`, `--keep`, `SIM_ONLY=<substring>`. |

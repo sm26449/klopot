@@ -8,6 +8,14 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **The image installs pinned dependencies.** `requirements.lock` holds the
+  exact version and hashes of every runtime dependency (63 packages; the first
+  lock is exactly what 1.3.0-rc.11 runs) and the Dockerfile installs it with
+  `--require-hashes`: two builds of one commit get the same packages, and a
+  tampered download fails. `scripts/lock_deps.sh` regenerates it (keeps pins;
+  `--upgrade` moves them); `scripts/check_lock.py` fails in `check.sh` and CI
+  when `pyproject.toml` changed without a new lock.
+
 - **Rule evaluation never waits for a send.** A rule fire (and the
   `rule_auto_disabled` alert) now commits its log row and deliveries and
   wakes the delivery worker, the way incident notices already did; before, the
@@ -48,6 +56,11 @@ adheres to [Semantic Versioning](https://semver.org/).
   2026-11-21 did by hand.
 
 ### Fixed
+
+- **The restore drill no longer reports a good dump as corrupt.** Its
+  readiness query could reach the mysql image's temporary init server just
+  before it stopped; the restore then failed with "Can't connect …
+  mysqld.sock". It now waits for the real server over TCP.
 
 - **Every new episode of a throttled rule leaves a log row.** A plain rule
   whose earlier fire was throttled was dropped without a trace when it fired

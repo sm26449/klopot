@@ -206,6 +206,9 @@ jobs:
           spec=$(python -c 'import tomllib; d = tomllib.load(open("pyproject.toml", "rb")); print(next(r for r in d["project"]["optional-dependencies"]["dev"] if r.startswith("ruff")))')
           pip install "$spec"
       - run: ruff check app scripts
+      # requirements.lock (what the image installs, with hashes) still matches
+      # pyproject.toml's dependencies — scripts/lock_deps.sh regenerates it.
+      - run: python scripts/check_lock.py
 
   # ── Type check with a frozen baseline ────────────────────────────
   # mypy runs strict; the repo carries a set of pre-existing errors in

@@ -22,11 +22,15 @@ ENV UV_LINK_MODE=copy \
 
 WORKDIR /build
 
-# Install deps first (cached layer) — pyproject.toml only
-COPY pyproject.toml ./
+# Install deps first (cached layer). Exact versions + hashes from
+# requirements.lock (scripts/lock_deps.sh): two builds of one commit get the
+# same packages, and a tampered download fails the hash check. The project
+# itself is then installed without resolving anything again.
+COPY pyproject.toml requirements.lock ./
 RUN uv venv /opt/venv \
     && . /opt/venv/bin/activate \
-    && uv pip install --no-cache -e .
+    && uv pip install --no-cache --require-hashes -r requirements.lock \
+    && uv pip install --no-cache --no-deps -e .
 
 # ───────────────────────── Stage 2: runtime ─────────────────────────
 FROM python:${PYTHON_VERSION} AS runtime
