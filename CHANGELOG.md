@@ -58,7 +58,9 @@ adheres to [Semantic Versioning](https://semver.org/).
   `alertd_component_restarts_total`. Also fixed: an input manager whose first
   start failed could never be started again. A delivery worker whose task died
   with an exception is restarted like any dead task (its stop re-raised the
-  exception, and the supervisor gave it up at once).
+  exception, and the supervisor gave it up at once). Readiness counts the same
+  components as essential: a dead or given-up input manager or scheduler now
+  fails it (503) too, with `component_start_failed` / `component_gave_up`.
 
 - **Operations report — `GET /v1/reports/operations?days=7`** (scope `read`)
   and `scripts/ops_report.py` (Markdown). Answers, from the database alone:

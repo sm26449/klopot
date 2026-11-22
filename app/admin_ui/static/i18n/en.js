@@ -87,7 +87,7 @@ export default {
     component: {
       service: "Service", database: "Database", mqtt: "Inputs", engine: "Rule engine",
       scheduler: "Scheduler", delivery: "Delivery worker", outbox: "Delivery queue",
-      instance: "Instance",
+      instance: "Instance", input_manager: "Input manager",
     },
     healthDetail: {
       timezone: "time zone {tz}",
@@ -95,6 +95,8 @@ export default {
       db_error: "error: {error}",
       task_running: "running",
       task_stopped: "not running",
+      component_start_failed: "could not be started; retrying",
+      component_gave_up: "given up after repeated failures",
       engine_stalled: "stuck for {seconds} s — no rule is being evaluated",
       instance_active: "active (holds the instance lock)",
       instance_standby: "standby — {detail}; no rule is evaluated and nothing is sent here",

@@ -116,7 +116,11 @@ key with `read`, or a signed-in user) also gets the `version`, the
 `components` map and `docs_enabled` — the components name hosts, inputs and
 error texts, so an anonymous caller does not see them. `/v1/health/ready`
 returns the same body for the same caller, with HTTP 503 on an essential
-outage — use it as a readiness probe. A rule engine whose task is alive but
+outage — use it as a readiness probe. Essential: `database`, `instance`, and
+the components the supervisor keeps alive — `input_manager`, `engine`,
+`scheduler`, `delivery` (since 1.4; one list, `app/core/supervisor.py`). One
+the supervisor could not start or gave up is `down` with `code:
+component_start_failed` / `component_gave_up`. A rule engine whose task is alive but
 stuck — its loop has not come round for 180 s, so no rule is being evaluated
 — is `degraded` (`code: engine_stalled`), not `down`: readiness stays 200,
 because the container healthcheck probes it and an unhealthy container drops

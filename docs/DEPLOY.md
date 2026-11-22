@@ -269,7 +269,9 @@ install, whether each secret a pack needs is already set.
 
 The container's healthcheck probes `/v1/health/ready` every 30s; the container
 is marked unhealthy if three consecutive probes fail. Readiness returns HTTP
-503 for a failed essential component (database, engine or delivery worker).
+503 for a failed essential component (database, instance, input manager, rule
+engine, scheduler or delivery worker — since 1.4 the same list the supervisor
+keeps alive).
 
 `/v1/health` is the informational endpoint and always returns HTTP 200; inspect
 its body for `ok` / `degraded` / `down` (the component map needs a `read` key).

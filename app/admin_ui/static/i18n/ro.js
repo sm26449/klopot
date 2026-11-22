@@ -84,7 +84,7 @@ export default {
     component: {
       service: "Serviciu", database: "Bază de date", mqtt: "Intrări", engine: "Motor de reguli",
       scheduler: "Planificator", delivery: "Livrare", outbox: "Coadă de livrare",
-      instance: "Instanță",
+      instance: "Instanță", input_manager: "Manager de intrări",
     },
     healthDetail: {
       timezone: "fus orar {tz}",
@@ -92,6 +92,8 @@ export default {
       db_error: "eroare: {error}",
       task_running: "rulează",
       task_stopped: "nu rulează",
+      component_start_failed: "nu a putut porni; se reîncearcă",
+      component_gave_up: "abandonată după eșecuri repetate",
       engine_stalled: "blocat de {seconds} s — nicio regulă nu este evaluată",
       instance_active: "activă (deține lock-ul instanței)",
       instance_standby: "în așteptare — {detail}; aici nu se evaluează reguli și nu se trimite nimic",

@@ -25,7 +25,14 @@ OUTBOX_OVERDUE_SEC = 120
 
 # Components whose failure means the service is not doing its job — a "down"
 # here fails readiness (503), not just the informational /health body.
-ESSENTIAL = frozenset({"database", "engine", "delivery", "instance"})
+# One definition with the supervisor (app/core/supervisor.py).
+def _essential() -> frozenset[str]:
+    from .supervisor import ESSENTIAL_COMPONENTS, HEALTH_NAME
+
+    return frozenset({"database", "instance"} | {HEALTH_NAME.get(n, n) for n in ESSENTIAL_COMPONENTS})
+
+
+ESSENTIAL = _essential()
 
 
 class ComponentHealth(BaseModel):
@@ -98,16 +105,33 @@ def instance_component() -> ComponentHealth:
 async def background_components() -> dict[str, ComponentHealth]:
     """Liveness of the essential background tasks + outbox backlog (F32)."""
     from .delivery_worker import get_delivery_worker
+    from .manager import get_manager
     from .schedule_service import get_schedule_service
 
     comps: dict[str, ComponentHealth] = {
         "instance": instance_component(),
+        "input_manager": task_component(get_manager().is_alive(), "input manager"),
         "engine": engine_component(),
         "scheduler": task_component(get_schedule_service().is_alive(), "scheduler"),
         "delivery": task_component(get_delivery_worker().is_alive(), "delivery worker"),
     }
+    comps.update(supervised_failures(comps))
     comps["outbox"] = await outbox_backlog()
     return comps
+
+
+def supervised_failures(comps: dict[str, ComponentHealth]) -> dict[str, ComponentHealth]:
+    """A component the supervisor could not start, or gave up, is ``down`` and
+    says so — also when a leftover task still looks alive."""
+    from .supervisor import HEALTH_NAME, get_supervisor
+
+    out: dict[str, ComponentHealth] = {}
+    for name, state in get_supervisor().states().items():
+        key = HEALTH_NAME.get(name, name)
+        if key in comps and state in ("start_failed", "gave_up"):
+            out[key] = ComponentHealth(status="down", detail=f"{name}: {state.replace('_', ' ')}",
+                                       code=f"component_{state}", params={"component": name})
+    return out
 
 
 async def outbox_backlog() -> ComponentHealth:
