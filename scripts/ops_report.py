@@ -6,8 +6,8 @@ what stayed undelivered (GET /v1/reports/operations, docs/API.md).
 
 The key needs the ``read`` scope; give it as a file (KLOPOT_API_KEY_FILE)
 or in KLOPOT_API_KEY. Prints Markdown on stdout; exits 1 if the report
-shows a firing without a notification row or a failed delivery, so a
-scheduled run can flag it.
+shows a firing without a notification row, a failed delivery, or a section
+read only in part (``truncated``), so a scheduled run can flag it.
 """
 from __future__ import annotations
 
@@ -109,7 +109,8 @@ def main() -> int:
     resp.raise_for_status()
     report = resp.json()
     print(render(report))
-    bad = report["expected"]["without_notification"] or report["undelivered"]["failed_deliveries"]
+    bad = (report["expected"]["without_notification"] or report["undelivered"]["failed_deliveries"]
+           or report.get("truncated"))
     return 1 if bad else 0
 
 

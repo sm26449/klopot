@@ -8,6 +8,7 @@ from attrs import field as _attrs_field
 
 from ..types import UNSET, Unset
 
+from ..types import UNSET, Unset
 from typing import cast
 
 if TYPE_CHECKING:
@@ -33,6 +34,7 @@ class OperationsReport:
             sent (SentSection):
             undelivered (UndeliveredSection):
             window (ReportWindow):
+            truncated (list[str] | Unset):
      """
 
     expected: ExpectedSection
@@ -40,6 +42,7 @@ class OperationsReport:
     sent: SentSection
     undelivered: UndeliveredSection
     window: ReportWindow
+    truncated: list[str] | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
 
@@ -63,6 +66,12 @@ class OperationsReport:
 
         window = self.window.to_dict()
 
+        truncated: list[str] | Unset = UNSET
+        if not isinstance(self.truncated, Unset):
+            truncated = self.truncated
+
+
+
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
@@ -73,6 +82,8 @@ class OperationsReport:
             "undelivered": undelivered,
             "window": window,
         })
+        if truncated is not UNSET:
+            field_dict["truncated"] = truncated
 
         return field_dict
 
@@ -108,12 +119,16 @@ class OperationsReport:
 
 
 
+        truncated = cast(list[str], d.pop("truncated", UNSET))
+
+
         operations_report = cls(
             expected=expected,
             notes=notes,
             sent=sent,
             undelivered=undelivered,
             window=window,
+            truncated=truncated,
         )
 
 

@@ -2871,6 +2871,11 @@ export interface components {
             /** Notes */
             notes: string[];
             sent: components["schemas"]["SentSection"];
+            /**
+             * Truncated
+             * @default []
+             */
+            truncated: string[];
             undelivered: components["schemas"]["UndeliveredSection"];
             window: components["schemas"]["ReportWindow"];
         };

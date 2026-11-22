@@ -33,9 +33,10 @@ class ExpectedSection(BaseModel):
     firing_transitions: int
     with_notification: int
     without_notification: int
-    # Outcome of the first notification row after each firing transition:
+    # Outcome of the notification row matched to each firing transition:
     # "sent" / "partial" / "failed" / "pending" / "cancelled", or the
-    # suppression reason ("throttled", "gated", …).
+    # suppression reason ("throttled", "gated", …). Each row is matched to
+    # one transition at most.
     outcomes: dict[str, int]
     missing: list[FiringWithoutRow]
 
@@ -129,4 +130,7 @@ class OperationsReport(BaseModel):
     undelivered: UndeliveredSection
     # What the window cannot cover (retention, data recorded only since a release).
     notes: list[str]
+    # Sections built from a capped read (``ROW_CAP`` rows): their lists,
+    # matches and percentiles are partial. Empty = the whole window was read.
+    truncated: list[str] = []
 

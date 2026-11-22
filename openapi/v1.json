@@ -3414,6 +3414,14 @@
           "sent": {
             "$ref": "#/components/schemas/SentSection"
           },
+          "truncated": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Truncated",
+            "type": "array"
+          },
           "undelivered": {
             "$ref": "#/components/schemas/UndeliveredSection"
           },

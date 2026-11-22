@@ -168,10 +168,12 @@ only — no in-memory counters, so a restart loses nothing:
 
 1. **What should have alerted** (`expected`): every rule transition to
    `firing`, matched to the notification row written with it (same rule,
-   2 s before to 60 s after). `outcomes` counts the matched rows by delivery
-   status or suppression reason; `missing` lists firings with no row. The
-   instances of a parametric rule share one rule id, so they are matched
-   together.
+   2 s before to 60 s after; for a parametric rule also the same instance,
+   read from the row's parameter). Each row is matched to one firing at most,
+   so two firings and one row leave one in `missing`. `outcomes` counts the
+   matched rows by delivery status or suppression reason; `missing` lists
+   firings with no row. The match is by time, not by an id carried from the
+   transition to the row, so a row 2–60 s off its firing is a heuristic call.
 2. **What was sent** (`sent`): notifications by status and suppression reason,
    the ten most suppressed types, dispatch latency; per channel the deliveries
    by state, how many needed a retry, attempt outcomes, p95 / max attempt
@@ -179,16 +181,22 @@ only — no in-memory counters, so a restart loses nothing:
 3. **What stayed undelivered, or had no data** (`undelivered`): failed
    deliveries, overdue pending ones, settled deliveries without an attempt row
    (the activity log lost a batch), input outages paired from the input events
-   (`started` null = began before the window, `ended` null = still down) and,
+   — each input's last event before the window opens the pairing, so an outage
+   that began earlier is listed with its real `started` and its
+   `duration_sec` counted inside the window (`started` null = began at an
+   unknown time, before what is kept; `ended` null = still down) and,
    per rule (and instance), the time spent in `no_data`: periods, total,
    longest, whether it still lasts and the latest reason — most time first, so
    a rule that has had no data for days is not hidden behind the one-tick gap
    every restart leaves.
 
-Lists are capped at 50 (the longest outages first), counts are not. `notes`
-says what the window cannot cover: older than `ALERTD_LOG_RETENTION_DAYS`, or
-before rule run states / input events / delivery attempts were recorded. As Markdown, with exit
-code 1 when something was missed or failed:
+Lists are capped at 50 (the longest outages first), counts are not. At most
+200 000 rows are read per query: a section that hit that is named in
+`truncated` (its matches, outages and percentiles cover the oldest rows only;
+the totals stay exact SQL counts) and in `notes`. `notes` also says what the
+window cannot cover: older than `ALERTD_LOG_RETENTION_DAYS`, or before rule
+run states / input events / delivery attempts were recorded. As Markdown, with
+exit code 1 when something was missed or failed, or a section was truncated:
 `KLOPOT_API_KEY_FILE=… scripts/ops_report.py --days 7`.
 
 ---

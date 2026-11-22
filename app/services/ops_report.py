@@ -3,7 +3,8 @@ what was sent, what stayed undelivered or without data — over N days.
 
 Read-only. Every query is bounded by the window and by a row cap, and the
 arithmetic (matching, percentiles, outage pairing) is done here in Python so
-SQLite and MySQL give the same answer. docs/API.md "Operations report".
+SQLite and MySQL give the same answer. Totals are SQL counts; a section read
+from a capped query is named in ``truncated``. docs/API.md "Operations report".
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
 from ..core.operations import OVERDUE_SECONDS
+from ..core.parametric import param_of
 from ..db.models import (
     Delivery,
     DeliveryAttempt,
@@ -50,12 +52,22 @@ MATCH_BEFORE = timedelta(seconds=2)
 MATCH_AFTER = timedelta(seconds=60)
 # Lists are capped; the counts beside them are not.
 LIST_CAP = 50
-# Rows read per table, a guard for a very busy install.
+# Rows read per table, a guard for a very busy install. A section read from a
+# query that hit it is named in the report's ``truncated``.
 ROW_CAP = 200_000
 
 
 def _v(x: object) -> str:
     return str(getattr(x, "value", x))
+
+
+async def _rows(session: AsyncSession, stmt: Any, section: str, truncated: set[str]) -> list[Any]:
+    """At most ``ROW_CAP`` rows of ``stmt``; marks ``section`` when there were more."""
+    rows = list((await session.execute(stmt.limit(ROW_CAP + 1))).all())
+    if len(rows) > ROW_CAP:
+        truncated.add(section)
+        del rows[ROW_CAP:]
+    return rows
 
 
 async def build_report(session: AsyncSession, days: int) -> OperationsReport:
@@ -65,58 +77,91 @@ async def build_report(session: AsyncSession, days: int) -> OperationsReport:
     keep = get_settings().log_retention_days
     if days > keep:
         notes.append(f"Only {keep} days are kept (ALERTD_LOG_RETENTION_DAYS); older rows are gone.")
-    for what, col in (("Rule run states", RuleTransition.at), ("Input events", SystemEvent.ts),
-                      ("Delivery attempts", DeliveryAttempt.started_at)):
-        first = (await session.execute(select(func.min(col)))).scalar_one()
+    for what, query in (("Rule run states", select(func.min(RuleTransition.at))),
+                        ("Input events", select(func.min(SystemEvent.ts)).where(SystemEvent.source_kind == "input")),
+                        ("Delivery attempts", select(func.min(DeliveryAttempt.started_at)))):
+        first = (await session.execute(query)).scalar_one()
         if first is None or first > since:
             notes.append(f"{what} are recorded only since "
                          f"{first.isoformat() + 'Z' if first else 'never'}; earlier days are not covered.")
-    rule_names = dict((await session.execute(select(Rule.id, Rule.name))).all())
-    return OperationsReport(
+    rules = (await session.execute(select(Rule.id, Rule.name, Rule.for_each))).all()
+    rule_names = {rid: name for rid, name, _fe in rules}
+    params = {rid: p for rid, _n, fe in rules if (p := param_of(fe))}
+    truncated: set[str] = set()
+    report = OperationsReport(
         window=ReportWindow(days=days, since=since, until=until),
-        expected=await _expected(session, since, until, rule_names),
-        sent=await _sent(session, since, until),
-        undelivered=await _undelivered(session, since, until, rule_names),
+        expected=await _expected(session, since, until, rule_names, params, truncated),
+        sent=await _sent(session, since, until, truncated),
+        undelivered=await _undelivered(session, since, until, rule_names, truncated),
         notes=notes,
     )
+    report.truncated = sorted(truncated)
+    if truncated:
+        report.notes.append(f"More than {ROW_CAP} rows in: {', '.join(sorted(truncated))} — lists, matches and "
+                     "percentiles there cover the oldest rows only; the totals are complete.")
+    return report
 
 
 # ── 1. What should have alerted ────────────────────────────────────
 
 
 async def _expected(session: AsyncSession, since: datetime, until: datetime,
-                    rule_names: dict[int, str]) -> ExpectedSection:
-    firing = (await session.execute(
-        select(RuleTransition.rule_id, RuleTransition.instance, RuleTransition.at)
-        .where(RuleTransition.to_state == "firing", RuleTransition.at >= since, RuleTransition.at <= until)
-        .order_by(RuleTransition.at).limit(ROW_CAP)
-    )).all()
-    rows = (await session.execute(
-        select(NotificationLog.rule_id, NotificationLog.fired_at,
-               NotificationLog.delivery_status, NotificationLog.suppressed_reason)
-        .where(NotificationLog.rule_id.is_not(None),
-               NotificationLog.fired_at >= since - MATCH_BEFORE,
-               NotificationLog.fired_at <= until + MATCH_AFTER)
-        .order_by(NotificationLog.fired_at).limit(ROW_CAP)
-    )).all()
-    by_rule: dict[int, list[tuple[datetime, str]]] = defaultdict(list)
-    for rule_id, fired_at, status, reason in rows:
+                    rule_names: dict[int, str], params: dict[int, str],
+                    truncated: set[str]) -> ExpectedSection:
+    """Each firing transition is matched to one notification row of its rule
+    — of its instance, for a parametric rule — written in the same evaluation,
+    and each row to one transition at most: two transitions (two instances, a
+    quick re-fire) and one row are one match and one missing row (Codex review
+    2026-11-22, CW-04)."""
+    in_window = and_(RuleTransition.to_state == "firing", RuleTransition.at >= since, RuleTransition.at <= until)
+    n_firing = (await session.execute(select(func.count()).select_from(RuleTransition).where(in_window))).scalar_one()
+    firing = await _rows(session, select(RuleTransition.rule_id, RuleTransition.instance, RuleTransition.at)
+                         .where(in_window).order_by(RuleTransition.at, RuleTransition.id), "expected", truncated)
+    log_window = and_(NotificationLog.rule_id.is_not(None),
+                      NotificationLog.fired_at >= since - MATCH_BEFORE,
+                      NotificationLog.fired_at <= until + MATCH_AFTER)
+    rows = await _rows(session, select(NotificationLog.id, NotificationLog.rule_id, NotificationLog.fired_at,
+                                       NotificationLog.delivery_status, NotificationLog.suppressed_reason)
+                       .where(log_window).order_by(NotificationLog.fired_at, NotificationLog.id),
+                       "expected", truncated)
+    # A parametric rule's row carries its instance as the parameter in vars_payload ({"n": "f1"}).
+    instance_of: dict[str, str] = {}
+    if params:
+        for nid, rid, payload in await _rows(
+                session, select(NotificationLog.id, NotificationLog.rule_id, NotificationLog.vars_payload)
+                .where(log_window, NotificationLog.rule_id.in_(params)).order_by(NotificationLog.fired_at),
+                "expected", truncated):
+            value = payload.get(params[rid]) if isinstance(payload, dict) else None
+            if value is not None:
+                instance_of[nid] = str(value)
+    by_rule: dict[int, list[tuple[datetime, str, str]]] = defaultdict(list)
+    for nid, rule_id, fired_at, status, reason in rows:
         if rule_id is None:  # excluded by the query; narrows the type
             continue
-        by_rule[rule_id].append((fired_at, _v(reason) if reason else _v(status) if status else "unknown"))
+        by_rule[rule_id].append((fired_at, nid, _v(reason) if reason else _v(status) if status else "unknown"))
+    times = {rid: [r[0] for r in logs] for rid, logs in by_rule.items()}
 
+    used: set[str] = set()
     outcomes: Counter[str] = Counter()
     missing: list[FiringWithoutRow] = []
     for rule_id, instance, at in firing:
         logs = by_rule.get(rule_id, [])
-        i = bisect.bisect_left(logs, (at - MATCH_BEFORE, ""))
-        if i < len(logs) and logs[i][0] <= at + MATCH_AFTER:
-            outcomes[logs[i][1]] += 1
+        i = bisect.bisect_left(times.get(rule_id, []), at - MATCH_BEFORE)
+        match = None
+        while i < len(logs) and logs[i][0] <= at + MATCH_AFTER:
+            nid = logs[i][1]
+            if nid not in used and instance_of.get(nid, instance or "") == (instance or ""):
+                match = logs[i]
+                break
+            i += 1
+        if match is not None:
+            used.add(match[1])
+            outcomes[match[2]] += 1
         else:
             missing.append(FiringWithoutRow(rule_id=rule_id, rule=rule_names.get(rule_id, f"#{rule_id}"),
                                             instance=instance or "", at=at))
     return ExpectedSection(
-        firing_transitions=len(firing), with_notification=len(firing) - len(missing),
+        firing_transitions=n_firing, with_notification=len(used),
         without_notification=len(missing), outcomes=dict(outcomes.most_common()),
         missing=missing[-LIST_CAP:],
     )
@@ -125,7 +170,7 @@ async def _expected(session: AsyncSession, since: datetime, until: datetime,
 # ── 2. What was sent ───────────────────────────────────────────────
 
 
-async def _sent(session: AsyncSession, since: datetime, until: datetime) -> SentSection:
+async def _sent(session: AsyncSession, since: datetime, until: datetime, truncated: set[str]) -> SentSection:
     in_window = and_(NotificationLog.fired_at >= since, NotificationLog.fired_at <= until)
     total, tests, lat_avg, lat_max = (await session.execute(
         select(func.count(), func.coalesce(func.sum(NotificationLog.is_test), 0),
@@ -144,15 +189,15 @@ async def _sent(session: AsyncSession, since: datetime, until: datetime) -> Sent
         by_reason[_v(reason)] += n
     top = sorted(suppressed, key=lambda r: (-r[2], r[0]))[:10]
 
-    deliveries = (await session.execute(
-        select(Delivery.channel, Delivery.state, Delivery.attempts)
-        .where(Delivery.created_at >= since, Delivery.created_at <= until).limit(ROW_CAP))).all()
-    attempts = (await session.execute(
-        select(DeliveryAttempt.channel, DeliveryAttempt.outcome, DeliveryAttempt.duration_ms,
-               DeliveryAttempt.error, DeliveryAttempt.started_at)
-        .where(DeliveryAttempt.started_at >= since, DeliveryAttempt.started_at <= until,
-               DeliveryAttempt.kind != "test")
-        .order_by(DeliveryAttempt.started_at).limit(ROW_CAP))).all()
+    deliveries = await _rows(session, select(Delivery.channel, Delivery.state, Delivery.attempts)
+                             .where(Delivery.created_at >= since, Delivery.created_at <= until)
+                             .order_by(Delivery.created_at, Delivery.id), "sent", truncated)
+    attempts = await _rows(session, select(DeliveryAttempt.channel, DeliveryAttempt.outcome,
+                                           DeliveryAttempt.duration_ms, DeliveryAttempt.error,
+                                           DeliveryAttempt.started_at)
+                           .where(DeliveryAttempt.started_at >= since, DeliveryAttempt.started_at <= until,
+                                  DeliveryAttempt.kind != "test")
+                           .order_by(DeliveryAttempt.started_at, DeliveryAttempt.id), "sent", truncated)
 
     per: dict[str, dict[str, Any]] = defaultdict(lambda: {"states": Counter(), "retried": 0, "outcomes": Counter(),
                                                 "durations": [], "error": None, "error_at": None})
@@ -197,7 +242,7 @@ def _p95(values: list[int]) -> int | None:
 
 
 async def _undelivered(session: AsyncSession, since: datetime, until: datetime,
-                       rule_names: dict[int, str]) -> UndeliveredSection:
+                       rule_names: dict[int, str], truncated: set[str]) -> UndeliveredSection:
     created = and_(Delivery.created_at >= since, Delivery.created_at <= until)
     failed_q = (select(Delivery.notification_id, NotificationLog.type, Delivery.channel, Delivery.purpose,
                        Delivery.attempts, Delivery.last_error, Delivery.created_at)
@@ -222,21 +267,36 @@ async def _undelivered(session: AsyncSession, since: datetime, until: datetime,
         ~select(DeliveryAttempt.id).where(DeliveryAttempt.delivery_id == Delivery.id).exists(),
     ))).scalar_one()
 
-    events = (await session.execute(
-        select(SystemEvent.source_name, SystemEvent.event, SystemEvent.ts, SystemEvent.detail)
-        .where(SystemEvent.source_kind == "input", SystemEvent.ts >= since, SystemEvent.ts <= until)
-        .order_by(SystemEvent.ts, SystemEvent.id).limit(ROW_CAP))).all()
-    inputs = _pair(((name, "", ts, event in ("disconnected", "error"), detail)
-                    for name, event, ts, detail in events), since, until)
+    # Each input's and rule's last state before the window opens the pairing,
+    # so an outage that began earlier and is still open is reported (CW-05).
+    is_input = SystemEvent.source_kind == "input"
+    ev_cols = (SystemEvent.source_name, SystemEvent.event, SystemEvent.ts, SystemEvent.detail)
+    before_ev = (await session.execute(select(*ev_cols).where(SystemEvent.id.in_(
+        select(func.max(SystemEvent.id)).where(is_input, SystemEvent.ts < since)
+        .group_by(SystemEvent.source_name))))).all()
+    events = await _rows(session, select(*ev_cols).where(is_input, SystemEvent.ts >= since, SystemEvent.ts <= until)
+                         .order_by(SystemEvent.ts, SystemEvent.id), "undelivered", truncated)
 
-    states = (await session.execute(
-        select(RuleTransition.rule_id, RuleTransition.instance, RuleTransition.at,
-               RuleTransition.from_state, RuleTransition.to_state, RuleTransition.detail)
-        .where(RuleTransition.at >= since, RuleTransition.at <= until,
-               or_(RuleTransition.to_state == "no_data", RuleTransition.from_state == "no_data"))
-        .order_by(RuleTransition.at, RuleTransition.id).limit(ROW_CAP))).all()
-    no_data = _per_rule(_pair(((rule_names.get(rid, f"#{rid}"), inst or "", at, to == "no_data", det)
-                               for rid, inst, at, _frm, to, det in states), since, until))
+    def input_changes(rows: Iterable[Any]) -> Iterable[tuple[str, str, datetime, bool, str | None]]:
+        return ((name, "", ts, event in ("disconnected", "error"), detail) for name, event, ts, detail in rows)
+
+    inputs = _pair(input_changes(events), since, until, before=input_changes(before_ev))
+
+    tr_cols = (RuleTransition.rule_id, RuleTransition.instance, RuleTransition.at,
+               RuleTransition.to_state, RuleTransition.detail)
+    before_tr = (await session.execute(select(*tr_cols).where(RuleTransition.id.in_(
+        select(func.max(RuleTransition.id)).where(RuleTransition.at < since)
+        .group_by(RuleTransition.rule_id, RuleTransition.instance))))).all()
+    states = await _rows(session, select(*tr_cols)
+                         .where(RuleTransition.at >= since, RuleTransition.at <= until,
+                                or_(RuleTransition.to_state == "no_data", RuleTransition.from_state == "no_data"))
+                         .order_by(RuleTransition.at, RuleTransition.id), "undelivered", truncated)
+
+    def rule_changes(rows: Iterable[Any]) -> Iterable[tuple[str, str, datetime, bool, str | None]]:
+        return ((rule_names.get(rid, f"#{rid}"), inst or "", at, to == "no_data", det)
+                for rid, inst, at, to, det in rows)
+
+    no_data = _per_rule(_pair(rule_changes(states), since, until, before=rule_changes(before_tr)))
 
     def worst(items: list[Outage]) -> list[Outage]:
         return sorted(items, key=lambda o: -o.duration_sec)[:LIST_CAP]
@@ -249,12 +309,22 @@ async def _undelivered(session: AsyncSession, since: datetime, until: datetime,
 
 
 def _pair(changes: Iterable[tuple[str, str, datetime, bool, str | None]],
-          since: datetime, until: datetime) -> list[Outage]:
-    """(name, instance, ts, is_down, detail) in time order → outages. An "up"
-    with no "down" before it in the window started before the window."""
+          since: datetime, until: datetime,
+          before: Iterable[tuple[str, str, datetime, bool, str | None]] = ()) -> list[Outage]:
+    """(name, instance, ts, is_down, detail) in time order → outages.
+
+    ``before``: each name's last change before the window — a "down" there
+    is an outage already open when the window starts (its real start is
+    reported; its duration counts inside the window only). An "up" with no
+    "down" before it, in the window or before, started at an unknown time
+    (retention removed it, or it predates the recording)."""
     open_: dict[tuple[str, str], tuple[datetime, str | None]] = {}
     seen: set[tuple[str, str]] = set()
     out: list[Outage] = []
+    for name, instance, ts, down, detail in before:
+        seen.add((name, instance))
+        if down:
+            open_[(name, instance)] = (ts, detail)
     for name, instance, ts, down, detail in changes:
         key = (name, instance)
         if down:
@@ -262,14 +332,14 @@ def _pair(changes: Iterable[tuple[str, str, datetime, bool, str | None]],
         elif key in open_:
             start, why = open_.pop(key)
             out.append(Outage(name=name, instance=instance, started=start, ended=ts,
-                              duration_sec=int((ts - start).total_seconds()), detail=why))
+                              duration_sec=int((ts - max(start, since)).total_seconds()), detail=why))
         elif key not in seen:
             out.append(Outage(name=name, instance=instance, started=None, ended=ts,
                               duration_sec=int((ts - since).total_seconds()), detail=detail))
         seen.add(key)
     for (name, instance), (start, why) in open_.items():
         out.append(Outage(name=name, instance=instance, started=start, ended=None,
-                          duration_sec=int((until - start).total_seconds()), detail=why))
+                          duration_sec=int((until - max(start, since)).total_seconds()), detail=why))
     return out
 
 

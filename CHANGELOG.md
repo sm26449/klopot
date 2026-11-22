@@ -70,7 +70,10 @@ adheres to [Semantic Versioning](https://semver.org/).
   retries, attempt outcomes, p95 / max duration, last error) and what stayed
   undelivered or without data (failed and overdue deliveries, input outages
   with their length, rules in `no_data`). What the production week audit of
-  2026-11-21 did by hand.
+  2026-11-21 did by hand. Each notification row is matched to one firing at
+  most (per instance for a parametric rule); an outage that began before the
+  window and is still open is listed; a section read from a capped query is
+  named in `truncated`.
 
 ### Fixed
 

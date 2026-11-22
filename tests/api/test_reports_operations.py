@@ -150,3 +150,92 @@ def test_p95():
     assert _p95([5]) == 5
     assert _p95(list(range(1, 101))) == 95
     assert _p95(list(range(1, 21))) == 19
+
+
+# ── Codex review 2026-11-22: CW-04, CW-05, CW-06 ──────────────────
+
+
+async def test_one_row_is_matched_to_one_firing_only(db_client, db_session, admin_key, make_rule, make_template):
+    """CW-04: two firings (two instances, or a quick re-fire) and one row were
+    two matches: the report hid the firing that never got a row."""
+    db_session.add(make_template(type="door"))
+    plain = make_rule(name="door_v1", template_type="door", condition_expr="x", vars_extract=[])
+    para = make_rule(name="ov_v2", template_type="door", condition_expr="x", vars_extract=[],
+                     for_each={"n": ["f1", "f2"]})
+    db_session.add_all([plain, para])
+    await db_session.flush()
+    t = utc_now().replace(microsecond=0) - timedelta(hours=2)
+    db_session.add_all([
+        # a re-fire 20 s later, one row
+        RuleTransition(rule_id=plain.id, at=t, from_state="pending", to_state="firing"),
+        RuleTransition(rule_id=plain.id, at=t + timedelta(seconds=20), from_state="inactive", to_state="firing"),
+        _log("p1", plain.id, t + timedelta(seconds=1)),
+        # two instances at once, only f2 has a row
+        RuleTransition(rule_id=para.id, at=t, from_state="pending", to_state="firing", instance="f1"),
+        RuleTransition(rule_id=para.id, at=t, from_state="pending", to_state="firing", instance="f2"),
+        NotificationLog(id="q2", type="door", severity=Severity.warning, title="t", rule_id=para.id,
+                        fired_at=t, delivery_status=DeliveryStatus.sent, vars_payload={"n": "f2"}),
+    ])
+    await db_session.commit()
+    expected = (await _report(db_client, admin_key))["expected"]
+    assert (expected["firing_transitions"], expected["with_notification"], expected["without_notification"]) == (4, 2, 2)
+    assert sorted((m["rule"], m["instance"]) for m in expected["missing"]) == [("door_v1", ""), ("ov_v2", "f1")]
+
+
+async def test_an_outage_open_since_before_the_window_is_reported(db_client, db_session, admin_key,
+                                                                  make_rule, make_template):
+    """CW-05: an input down and a rule without data since 8 days, still so,
+    vanished from a 7-day report — nothing of them was in the window."""
+    db_session.add(make_template(type="door"))
+    rule = make_rule(name="meter_v1", template_type="door", condition_expr="x", vars_extract=[])
+    db_session.add(rule)
+    await db_session.flush()
+    now = utc_now().replace(microsecond=0)
+    day = timedelta(days=1)
+    db_session.add_all([
+        SystemEvent(ts=now - 9 * day, source_kind="input", source_name="poll", event="connected"),
+        SystemEvent(ts=now - 8 * day, source_kind="input", source_name="poll", event="error", detail="HTTP 500"),
+        SystemEvent(ts=now - 8 * day, source_kind="input", source_name="mqtt", event="connected"),
+        RuleTransition(rule_id=rule.id, at=now - 8 * day, from_state="inactive", to_state="no_data",
+                       detail="missing input: meter.p"),
+    ])
+    await db_session.commit()
+    und = (await _report(db_client, admin_key))["undelivered"]
+    [o] = und["input_outages"]                                   # mqtt came up before: no outage
+    assert (o["name"], o["ended"], o["detail"]) == ("poll", None, "HTTP 500")
+    assert o["started"] is not None
+    assert 7 * 86400 - 5 <= o["duration_sec"] <= 7 * 86400 + 5  # counted inside the window
+    [r] = und["rule_no_data"]
+    assert (r["rule"], r["ongoing"], r["detail"]) == ("meter_v1", True, "missing input: meter.p")
+
+
+async def test_a_capped_read_is_reported_as_truncated(db_client, db_session, admin_key, make_rule,
+                                                      make_template, monkeypatch):
+    """CW-06: past ROW_CAP the counts silently shrank."""
+    from app.services import ops_report
+
+    monkeypatch.setattr(ops_report, "ROW_CAP", 1)
+    db_session.add(make_template(type="door"))
+    rule = make_rule(name="door_v1", template_type="door", condition_expr="x", vars_extract=[])
+    db_session.add(rule)
+    await db_session.flush()
+    t = utc_now().replace(microsecond=0) - timedelta(hours=2)
+    db_session.add_all([
+        RuleTransition(rule_id=rule.id, at=t, from_state="pending", to_state="firing"),
+        RuleTransition(rule_id=rule.id, at=t + timedelta(hours=1), from_state="inactive", to_state="firing"),
+    ])
+    await db_session.commit()
+    report = await _report(db_client, admin_key)
+    assert report["expected"]["firing_transitions"] == 2      # a SQL count, not the rows read
+    assert "expected" in report["truncated"]
+    assert any("More than 1 rows" in n for n in report["notes"])
+
+
+async def test_input_coverage_counts_input_events_only(db_client, db_session, admin_key):
+    """CW-06: an old channel event made the input events look recorded."""
+    now = utc_now().replace(microsecond=0)
+    db_session.add(SystemEvent(ts=now - timedelta(days=30), source_kind="channel", source_name="tg",
+                               event="breaker_open"))
+    await db_session.commit()
+    notes = (await _report(db_client, admin_key))["notes"]
+    assert any(n.startswith("Input events are recorded only since never") for n in notes)
