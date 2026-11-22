@@ -98,7 +98,7 @@ def _context(incident: Incident, values: dict[str, Any], event: str) -> dict[str
 
 async def fire_rule(
     session: AsyncSession, rule: Any, epoch: int, context: dict[str, Any],
-    inhibitor: str | None = None, instance: str = "",
+    inhibitor: str | None = None, instance: str = "", explain_rule: dict[str, Any] | None = None,
 ) -> dispatcher.DispatchResult | None:
     current_row = await _current_rule(session, rule, epoch)
     if current_row is None:
@@ -130,6 +130,7 @@ async def fire_rule(
         source="engine", rule_id=current.id, incident_id=incident.id,
         incident_event="firing", background_only=True, inhibited_by_active=inhibitor,
         acknowledged_at=incident.acknowledged_at, acknowledged_by=incident.acknowledged_by,
+        explain_rule=explain_rule,
     ), session)
 
 

@@ -697,6 +697,7 @@ class RuleEngine:
                 rule_id=rt.rule.id,
                 inhibited_by_active=self._active_inhibitor(rt, now),
                 reoccurrence=rt.false_since_fire,
+                explain_rule=self._explain_rule(rt),
                 # Commit the intent and leave the send to the delivery worker
                 # (woken at once): a slow channel must not hold up the
                 # evaluation of every other rule (week audit 2026-11-21,
@@ -766,6 +767,7 @@ class RuleEngine:
                         session, rt.rule, rt.state_epoch,
                         self._build_dispatch_context(rt.rule, context),
                         self._active_inhibitor(rt, now), instance=rt.instance,
+                        explain_rule=self._explain_rule(rt),
                     )
                     await session.commit()
                     break
@@ -1003,6 +1005,33 @@ class RuleEngine:
         that need graceful degradation use ``var_age("name")``, which reads
         the state cache directly (bypassing the context)."""
         return rule_context(self._cache, rule.vars_extract, rule.condition_expr, rule.recovery_expr)
+
+    # At most this many variables, and this much of a text value, go into
+    # an alert's explanation.
+    EXPLAIN_MAX_VALUES = 20
+    EXPLAIN_MAX_TEXT = 200
+
+    def _explain_rule(self, rt: _RuleRuntime) -> dict[str, Any]:
+        """The rule as it fired, for the alert explanation (stage C2): its
+        condition and every variable it reads — also through ``var_age`` /
+        ``has`` — with the value, its age and whether it was fresh, stale or
+        missing. A missing value is what makes ``var_age(...)`` infinite."""
+        values: dict[str, Any] = {}
+        for name in eval_module.display_names(rt.rule.condition_expr or "")[: self.EXPLAIN_MAX_VALUES]:
+            snap = self._cache.get(name)
+            if snap is None:
+                values[name] = {"state": "missing"}
+                continue
+            value = snap.value
+            if isinstance(value, str) and len(value) > self.EXPLAIN_MAX_TEXT:
+                value = value[: self.EXPLAIN_MAX_TEXT] + "…"
+            elif not isinstance(value, (str, int, float, bool, type(None))):
+                value = str(value)[: self.EXPLAIN_MAX_TEXT]
+            values[name] = {"value": value, "age_sec": round(snap.age_sec()),
+                            "state": "stale" if snap.is_stale() else "fresh"}
+        return {"id": rt.rule.id, "name": rt.rule.name, "instance": rt.instance,
+                "condition": rt.rule.condition_expr, "persist_n": rt.rule.persist_n,
+                "values": values}
 
     def _build_dispatch_context(self, rule: Rule | RuleView, eval_ctx: dict[str, Any]) -> dict[str, Any]:
         """Context passed to the template renderer: the evaluation context,

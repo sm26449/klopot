@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -79,14 +79,17 @@ class GateDecision:
     allowed: bool
     channels: list[str] = field(default_factory=list)
     reason: str | None = None
+    # What each gate looked at, in order, for the alert explanation (stage
+    # C2): {"gate": name, "ok": bool, ...details}. Stops at the first deny.
+    steps: list[dict[str, Any]] = field(default_factory=list)
 
     @classmethod
-    def deny(cls, reason: str) -> GateDecision:
-        return cls(allowed=False, channels=[], reason=reason)
+    def deny(cls, reason: str, steps: list[dict[str, Any]] | None = None) -> GateDecision:
+        return cls(allowed=False, channels=[], reason=reason, steps=steps or [])
 
     @classmethod
-    def allow(cls, channels: list[str]) -> GateDecision:
-        return cls(allowed=True, channels=list(channels), reason=None)
+    def allow(cls, channels: list[str], steps: list[dict[str, Any]] | None = None) -> GateDecision:
+        return cls(allowed=True, channels=list(channels), reason=None, steps=steps or [])
 
 
 @dataclass
@@ -106,15 +109,20 @@ class GateInput:
 
 
 async def evaluate(g: GateInput, session: AsyncSession) -> GateDecision:
-    """Run all gates in priority order. First deny wins."""
+    """Run all gates in priority order. First deny wins. Each gate's view
+    goes into ``steps`` for the alert explanation (stage C2)."""
+    steps: list[dict[str, Any]] = []
 
     # 1. enabled
     if not g.template.enabled:
-        return GateDecision.deny("disabled")
+        steps.append({"gate": "enabled", "ok": False})
+        return GateDecision.deny("disabled", steps)
 
     # 2a. snooze, type / rule scope — deny outright
-    if await _any_active_snooze(g, session):
-        return GateDecision.deny("snoozed")
+    snooze = await _active_snooze(g, session)
+    if snooze is not None:
+        steps.append({"gate": "snooze", "ok": False, "snooze": _snooze_view(snooze)})
+        return GateDecision.deny("snoozed", steps)
 
     # 2b. snooze, channel scope — strip the muted destinations (audit
     # A05: these were accepted but never applied). Snooze is respected
@@ -123,20 +131,31 @@ async def evaluate(g: GateInput, session: AsyncSession) -> GateDecision:
     snoozed = await _snoozed_channels(channels, session)
     if snoozed:
         channels = [c for c in channels if c not in snoozed]
+        steps.append({"gate": "channel_snooze", "ok": bool(channels), "removed": sorted(snoozed)})
         if not channels:
-            return GateDecision.deny("snoozed")
+            return GateDecision.deny("snoozed", steps)
 
     # An administrator's test fire skips the silencing gates 3 + 4 but still
     # respects 1 + 2 (dispatcher.FireEnvelope.override_silencing).
-    if not g.override_silencing:
+    if g.override_silencing:
+        steps.append({"gate": "silencing", "ok": True, "skipped": True})
+    else:
         # 3. throttle
-        if await _is_throttled(g.template, session, test=g.test):
-            return GateDecision.deny("throttled")
+        last = await _throttled_since(g.template, session, test=g.test)
+        if last is not None:
+            free_at = last + timedelta(minutes=g.template.min_repeat_min)
+            steps.append({"gate": "throttle", "ok": False, "last_fired_at": _iso(last),
+                          "min_repeat_min": g.template.min_repeat_min, "free_at": _iso(free_at)})
+            return GateDecision.deny("throttled", steps)
 
         # 3b. Delivery gate (audit A34, generic since 0030) — a template may
         # be relevant only while a variable is at least gate_min. Full deny.
-        if _below_gate(g.template):
-            return GateDecision.deny("below_gate")
+        below, value = _gate_reading(g.template)
+        if g.template.gate_variable and g.template.gate_min is not None:
+            steps.append({"gate": "delivery_gate", "ok": not below, "variable": g.template.gate_variable,
+                          "value": value, "min": g.template.gate_min})
+        if below:
+            return GateDecision.deny("below_gate", steps)
 
         # 4. quiet hours — strip channels muted by the template's
         # per-channel windows AND each channel's OWN quiet_hours (audit
@@ -144,21 +163,45 @@ async def evaluate(g: GateInput, session: AsyncSession) -> GateDecision:
         # service timezone, not server-local (docs/EDGE_CASES.md).
         channel_quiet = await _load_channel_quiet(channels, session)
         if g.template.quiet_hours or channel_quiet:
-            channels = _strip_quiet_channels(
-                channels, g.template.quiet_hours, channel_quiet
-            )
+            kept = _strip_quiet_channels(channels, g.template.quiet_hours, channel_quiet)
+            removed = [_quiet_view(c, g.template.quiet_hours, channel_quiet) for c in channels if c not in kept]
+            if removed:
+                steps.append({"gate": "quiet_hours", "ok": bool(kept), "removed": removed})
+            channels = kept
 
     if not channels:
-        return GateDecision.deny("gated")
+        steps.append({"gate": "channels", "ok": False, "routed": list(g.channel_names)})
+        return GateDecision.deny("gated", steps)
 
-    return GateDecision.allow(channels)
+    return GateDecision.allow(channels, steps)
+
+
+def _iso(dt: datetime) -> str:
+    return dt.replace(microsecond=0).isoformat() + "Z"
+
+
+def _snooze_view(s: Snooze) -> dict[str, Any]:
+    return {"id": s.id, "scope": getattr(s.scope, "value", s.scope), "target": s.target,
+            "until": _iso(s.until) if s.until else None, "reason": s.reason}
+
+
+def _quiet_view(channel: str, template_q: dict[str, Any] | None, channel_q: dict[str, Any]) -> dict[str, Any]:
+    tw = (template_q or {}).get(channel)
+    if tw:
+        return {"channel": channel, "window": tw, "by": "template"}
+    return {"channel": channel, "window": _channel_window(channel_q.get(channel)), "by": "channel"}
 
 
 # ── Snooze ────────────────────────────────────────────────────────
 
 
 async def _any_active_snooze(g: GateInput, session: AsyncSession) -> bool:
-    """True if an active snooze covers this template type or this rule.
+    """True if an active snooze covers this template type or this rule."""
+    return await _active_snooze(g, session) is not None
+
+
+async def _active_snooze(g: GateInput, session: AsyncSession) -> Snooze | None:
+    """The active snooze covering this template type or this rule, if any.
 
     Type and rule scope deny the whole fire outright. Channel-scope
     snoozes are handled separately by ``_snoozed_channels`` (they strip
@@ -172,31 +215,31 @@ async def _any_active_snooze(g: GateInput, session: AsyncSession) -> bool:
     # Created via POST /v1/snooze {"scope":"type","target":"*",...}.
     row = (
         await session.execute(
-            select(Snooze.id).where(
+            select(Snooze).where(
                 Snooze.scope == SnoozeScope.type,
                 Snooze.target.in_([g.template.type, "*"]),
                 Snooze.until > now,
             ).limit(1)
         )
-    ).first()
+    ).scalars().first()
     if row is not None:
-        return True
+        return row
 
     # rule
     if g.rule_id is not None:
         row = (
             await session.execute(
-                select(Snooze.id).where(
+                select(Snooze).where(
                     Snooze.scope == SnoozeScope.rule,
                     Snooze.target == str(g.rule_id),
                     Snooze.until > now,
                 ).limit(1)
             )
-        ).first()
+        ).scalars().first()
         if row is not None:
-            return True
+            return row
 
-    return False
+    return None
 
 
 async def _snoozed_channels(
@@ -229,19 +272,24 @@ def _below_gate(template: Template) -> bool:
     stale / non-numeric, returns False so a real alert is never suppressed
     on a data gap.
     """
+    return _gate_reading(template)[0]
+
+
+def _gate_reading(template: Template) -> tuple[bool, Any]:
+    """(below the gate, the value read) — see ``_below_gate``."""
     from .state_cache import get_state_cache
 
     threshold, var_name = template.gate_min, template.gate_variable
     if threshold is None or not var_name:
-        return False
+        return False, None
     snap = get_state_cache().get(var_name)
     if snap is None or snap.value is None or snap.is_stale():
-        return False
+        return False, None
     try:
         current = float(snap.value)
     except (TypeError, ValueError):
-        return False
-    return current < threshold
+        return False, snap.value
+    return current < threshold, current
 
 
 # ── Throttle ──────────────────────────────────────────────────────
@@ -256,18 +304,23 @@ def _slot(type_: str, test: bool) -> ColumnElement[bool]:
 
 async def _is_throttled(template: Template, session: AsyncSession, *, test: bool) -> bool:
     """True if the last fire of this pool is within ``template.min_repeat_min``."""
+    return await _throttled_since(template, session, test=test) is not None
+
+
+async def _throttled_since(template: Template, session: AsyncSession, *, test: bool) -> datetime | None:
+    """The pool's last fire when it is within ``min_repeat_min``, else None."""
     if template.min_repeat_min <= 0:
-        return False
+        return None
     row = (
         await session.execute(select(ThrottleState.last_fired_at).where(_slot(template.type, test)))
     ).first()
     if row is None or row[0] is None:
-        return False
+        return None
     last = row[0] if isinstance(row[0], datetime) else None
     if last is None:
-        return False
+        return None
     elapsed_s = (utc_now() - last).total_seconds()
-    return elapsed_s < (template.min_repeat_min * 60)
+    return last if elapsed_s < (template.min_repeat_min * 60) else None
 
 
 async def record_fire(type_: str, session: AsyncSession, *, test: bool) -> None:

@@ -111,6 +111,10 @@ class FireEnvelope:
     # (api/v1/fire.py grants it to the admin scope). Snoozes, a disabled
     # template and the channels' own rate limits still apply.
     override_silencing: bool = False
+    # The engine's view of the rule when it fired, for the alert explanation
+    # (stage C2): name, instance, condition, persist_n and the values the
+    # condition read (value, age, fresh / stale / missing).
+    explain_rule: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         if self.override_silencing and not self.test:
@@ -159,6 +163,7 @@ def _persist_suppressed(
     title: str,
     message: str,
     reason: str,
+    explain: dict[str, Any] | None = None,
 ) -> DispatchResult:
     """Persist a suppressed NotificationLog (no dispatch) and build its result.
 
@@ -184,6 +189,7 @@ def _persist_suppressed(
         delivery_status=DeliveryStatus.suppressed,
         source=envelope.source,
         is_test=envelope.test,
+        explain=_json_safe(explain) if explain else None,
         # Explicit UTC — the column's server default is MySQL local
         # time, which silently skewed the idempotency window by the
         # UTC offset (migration 0005).
@@ -227,9 +233,16 @@ async def fire(envelope: FireEnvelope, session: AsyncSession) -> DispatchResult:
     # (engine-set) or a gate denial yields a suppressed_reason; otherwise
     # we hold the routed channels for dispatch.
     overrides_by_name: dict[str, dict[str, Any] | None] = {}
+    # What was decided and why, stored on the row (stage C2).
+    explain: dict[str, Any] = {"v": 1}
+    if envelope.explain_rule:
+        explain["rule"] = envelope.explain_rule
+    if envelope.test:
+        explain["test"] = True
     if envelope.inhibited_by_active:
         suppressed_reason = "inhibited"
         channels: list[str] = []
+        explain["inhibited_by"] = envelope.inhibited_by_active
     else:
         routes = await _resolve_routes(session, template)
         channel_names = [name for name, _ in routes]
@@ -250,6 +263,7 @@ async def fire(envelope: FireEnvelope, session: AsyncSession) -> DispatchResult:
         else:
             suppressed_reason = decision.reason or "gated"
             channels = []
+        explain.update(routed=channel_names, steps=decision.steps, channels=list(channels))
 
     # 2. Idempotency — coalesce only a same-disposition recent fire
     # (see delivery_status.should_coalesce + the is_test-aware query).
@@ -263,6 +277,7 @@ async def fire(envelope: FireEnvelope, session: AsyncSession) -> DispatchResult:
     if existing is not None and envelope.reoccurrence:
         if suppressed_reason is None:
             suppressed_reason = "duplicate"
+            explain["duplicate_of"] = existing.id
     elif existing is not None:
         return existing
 
@@ -280,7 +295,7 @@ async def fire(envelope: FireEnvelope, session: AsyncSession) -> DispatchResult:
     if suppressed_reason is not None:
         return _persist_suppressed(
             session, envelope, template, notif_id, trace_id,
-            title, message, suppressed_reason,
+            title, message, suppressed_reason, explain,
         )
 
     # 4b. Transactional outbox (audit A01): persist the NotificationLog +
@@ -352,9 +367,13 @@ async def fire(envelope: FireEnvelope, session: AsyncSession) -> DispatchResult:
             # claim, matching the gating-path throttle suppressions.
             if claimed:
                 await release_claim(session, template.type, ctx_hash, notif_id, test=envelope.test)
+            explain.setdefault("steps", []).append({
+                "gate": "throttle", "ok": False, "reserved_by": _holder,
+                "min_repeat_min": template.min_repeat_min})
+            explain["channels"] = []
             return _persist_suppressed(
                 session, envelope, template, notif_id, trace_id,
-                title, message, "throttled",
+                title, message, "throttled", explain,
             )
 
     notif = Notification(
@@ -387,6 +406,7 @@ async def fire(envelope: FireEnvelope, session: AsyncSession) -> DispatchResult:
         delivery_status=DeliveryStatus.pending,
         source=envelope.source,
         is_test=envelope.test,
+        explain=_json_safe(explain),
         fired_at=utc_now(),  # explicit UTC, not server-local (0005)
     )
     session.add(row)
