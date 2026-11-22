@@ -239,3 +239,25 @@ async def test_input_coverage_counts_input_events_only(db_client, db_session, ad
     await db_session.commit()
     notes = (await _report(db_client, admin_key))["notes"]
     assert any(n.startswith("Input events are recorded only since never") for n in notes)
+
+
+async def test_the_recorded_instance_matches_a_parametric_row(db_client, db_session, admin_key,
+                                                              make_rule, make_template):
+    """Since 1.4 the row records its instance (explain.rule), also when the
+    template context lacks the parameter."""
+    db_session.add(make_template(type="door"))
+    para = make_rule(name="ov_v2", template_type="door", condition_expr="x", vars_extract=[],
+                     for_each={"n": ["f1", "f2"]})
+    db_session.add(para)
+    await db_session.flush()
+    t = utc_now().replace(microsecond=0) - timedelta(hours=1)
+    db_session.add_all([
+        RuleTransition(rule_id=para.id, at=t, from_state="pending", to_state="firing", instance="f1"),
+        RuleTransition(rule_id=para.id, at=t, from_state="pending", to_state="firing", instance="f2"),
+        NotificationLog(id="r2", type="door", severity=Severity.warning, title="t", rule_id=para.id, fired_at=t,
+                        delivery_status=DeliveryStatus.sent, vars_payload={},
+                        explain={"v": 1, "rule": {"instance": "f2"}}),
+    ])
+    await db_session.commit()
+    expected = (await _report(db_client, admin_key))["expected"]
+    assert [(m["rule"], m["instance"]) for m in expected["missing"]] == [("ov_v2", "f1")]

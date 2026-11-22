@@ -124,14 +124,19 @@ async def _expected(session: AsyncSession, since: datetime, until: datetime,
                                        NotificationLog.delivery_status, NotificationLog.suppressed_reason)
                        .where(log_window).order_by(NotificationLog.fired_at, NotificationLog.id),
                        "expected", truncated)
-    # A parametric rule's row carries its instance as the parameter in vars_payload ({"n": "f1"}).
+    # A parametric rule's row carries its instance: recorded in explain.rule
+    # (since 1.4, stage C2), or as the parameter in vars_payload ({"n": "f1"}).
     instance_of: dict[str, str] = {}
     if params:
-        for nid, rid, payload in await _rows(
-                session, select(NotificationLog.id, NotificationLog.rule_id, NotificationLog.vars_payload)
+        for nid, rid, payload, explain in await _rows(
+                session, select(NotificationLog.id, NotificationLog.rule_id, NotificationLog.vars_payload,
+                                NotificationLog.explain)
                 .where(log_window, NotificationLog.rule_id.in_(params)).order_by(NotificationLog.fired_at),
                 "expected", truncated):
-            value = payload.get(params[rid]) if isinstance(payload, dict) else None
+            seen = explain.get("rule") if isinstance(explain, dict) else None
+            value = seen.get("instance") if isinstance(seen, dict) else None
+            if value is None and isinstance(payload, dict):
+                value = payload.get(params[rid])
             if value is not None:
                 instance_of[nid] = str(value)
     by_rule: dict[int, list[tuple[datetime, str, str]]] = defaultdict(list)
