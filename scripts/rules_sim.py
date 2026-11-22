@@ -155,6 +155,25 @@ def _stale_edit(s: Sim) -> None:
            f"sim.stalehb arrived at {before['last_value_at']}, now says {after['last_value_at']}")
 
 
+def eventually(check: Callable[[Sim], None], within: float = 15.0) -> Callable[[Sim], None]:
+    """``check`` retried every 0.5 s until it passes or ``within`` seconds are
+    up — for a check that waits on the engine (a tick, a fire), so a slow host
+    makes it later, not wrong. Only for checks that move one way (a count
+    that grows, a fire that comes); a check that stays false is still caught,
+    at the deadline."""
+    def run(s: Sim) -> None:
+        deadline = time.monotonic() + within
+        while True:
+            try:
+                check(s)
+                return
+            except CheckFailed:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.5)
+    return run
+
+
 def both(*checks: Callable[[Sim], None]) -> Callable[[Sim], None]:
     def check(s: Sim) -> None:
         for c in checks:
@@ -254,13 +273,6 @@ SCENARIOS: list[Scenario] = [
         [Phase([("sim/stale", 9, 0)], fired("sim_stale")),
          Phase([], both(lambda s: time.sleep(1), lambda s: s.mark("sim_stale"))),
          Phase([], silent("sim_stale", "no_data"))],
-    ),
-    Scenario(
-        "heartbeat", "var_age() guard: a heartbeat that stops publishing fires",
-        [mvar("sim.hb", "sim/hb")],
-        [rule("sim_heartbeat", 'var_age("sim.hb") > 8 AND var_age("sim.hb") < 600')],
-        [Phase([("sim/hb", 1, 1.0), ("sim/hb", 1, 1.0), ("sim/hb", 1, 1.0), ("sim/hb", 1, 0)], silent("sim_heartbeat", "ok")),
-         Phase([], fired("sim_heartbeat"))],
     ),
     Scenario(
         "computed", "computed variable (formula over two MQTT values)",
@@ -410,9 +422,12 @@ SCENARIOS: list[Scenario] = [
         [Phase([("sim/thr", 1, 0)], fired("sim_throttle_reocc")),
          Phase([], lambda s: expect(_throttled_rows(s, "sim_throttle_reocc") == 1,
                                     f"sim_throttle_reocc: {_throttled_rows(s, 'sim_throttle_reocc')} throttled rows, expected 1")),
-         Phase([("sim/thr", 0, 1.5), ("sim/thr", 1, 0)], lambda s: expect(
+         # The false value is held 3 s (the rule is evaluated every second):
+         # at 1.5 s a loaded host's engine could miss it, see no new episode
+         # and log nothing (2026-11-22). The second row is then awaited.
+         Phase([("sim/thr", 0, 3.0), ("sim/thr", 1, 0)], eventually(lambda s: expect(
              _throttled_rows(s, "sim_throttle_reocc") == 2,
-             f"sim_throttle_reocc: new episode left {_throttled_rows(s, 'sim_throttle_reocc')} throttled rows, expected 2")),
+             f"sim_throttle_reocc: new episode left {_throttled_rows(s, 'sim_throttle_reocc')} throttled rows, expected 2"))),
          Phase([], both(silent("sim_throttle_reocc"), lambda s: expect(
              _throttled_rows(s, "sim_throttle_reocc") == 2, "sim_throttle_reocc: the same episode logged again")))],
         templates=[{"type": "sim_throttled", "severity": "warning", "title_template": "Throttled sim",
@@ -436,6 +451,17 @@ SCENARIOS: list[Scenario] = [
              expect(s.rule("sim_auto_disable")["enabled"] is False, "sim_auto_disable still enabled"),
              expect(api.get("/v1/log", params={"type": "rule_auto_disabled"}).json()["total"] >= 1,
                     "no rule_auto_disabled notification")))],
+    ),
+    # Last: its fire is awaited (up to 30 s) after every other check of the
+    # phase. The guard is 20 s — the phase-1 check comes ~6 s after the last
+    # beat plus every check before it; with 8 s a loaded host (load ~50 on
+    # 2026-11-22) crossed it before the check and the "silent" phase failed.
+    Scenario(
+        "heartbeat", "var_age() guard: a heartbeat that stops publishing fires",
+        [mvar("sim.hb", "sim/hb")],
+        [rule("sim_heartbeat", 'var_age("sim.hb") > 20 AND var_age("sim.hb") < 600')],
+        [Phase([("sim/hb", 1, 1.0), ("sim/hb", 1, 1.0), ("sim/hb", 1, 1.0), ("sim/hb", 1, 0)], silent("sim_heartbeat", "ok")),
+         Phase([], eventually(fired("sim_heartbeat"), within=30))],
     ),
 ]
 
