@@ -80,7 +80,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 - **The restore drill no longer reports a good dump as corrupt.** Its
   readiness query could reach the mysql image's temporary init server just
   before it stopped; the restore then failed with "Can't connect …
-  mysqld.sock". It now waits for the real server over TCP.
+  mysqld.sock". It now waits for the real server over TCP, and removes its
+  throwaway container once. Both also on `main` for 1.3.0.
 
 - **Every new episode of a throttled rule leaves a log row.** A plain rule
   whose earlier fire was throttled was dropped without a trace when it fired
