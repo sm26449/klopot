@@ -269,3 +269,46 @@ async def test_sqlite_always_holds_the_instance_lock(db_engine):
     lock = InstanceLock()
     assert await lock.try_acquire() is True and await lock.verify() is True
     await lock.release()
+
+
+# ── Codex review 2026-11-22 CW-03: a worker that died with an exception ──
+
+
+async def _dead_worker():
+    """The real DeliveryWorker whose task ended with an exception."""
+    import asyncio
+
+    from app.core.delivery_worker import DeliveryWorker
+
+    worker = DeliveryWorker()
+
+    async def boom() -> None:
+        raise RuntimeError("worker crashed")
+
+    worker._task = asyncio.create_task(boom())
+    await asyncio.sleep(0)
+    assert not worker.is_alive()
+    return worker
+
+
+async def test_stopping_a_dead_worker_does_not_raise():
+    worker = await _dead_worker()
+    await worker.stop()                    # the old stop re-raised RuntimeError here
+    assert worker._task is None
+
+
+async def test_a_worker_that_died_with_an_exception_is_restarted_not_given_up():
+    for exit_on_failure in (True, False):
+        worker = await _dead_worker()
+        starts: list[bool] = []
+
+        async def start(w=worker) -> None:
+            starts.append(True)
+
+        clock, exits = _Clock(), []
+        s = _supervisor(clock, exits, exit_on_failure=exit_on_failure)
+        comp = Component("delivery", start, worker.stop, worker.is_alive)
+        await s.add(comp)                  # start() is a no-op: the task stays dead
+        await s.check()
+        assert s.states() == {"delivery": "running"} and exits == []
+        assert len(starts) == 2 and worker._task is None

@@ -69,13 +69,18 @@ class DeliveryWorker:
     async def stop(self) -> None:
         self._stop_evt.set()
         self._wake_evt.set()
-        if self._task is not None:
-            self._task.cancel()
+        task, self._task = self._task, None
+        if task is not None:
+            task.cancel()
             try:
-                await self._task
+                await task
             except asyncio.CancelledError:
                 pass
-            self._task = None
+            except Exception:
+                # A task that already died re-raises its exception here. The
+                # stop itself succeeded: say why it died and let the
+                # supervisor start a fresh one (Codex review CW-03).
+                logger.exception("delivery worker had died")
 
     def is_alive(self) -> bool:
         """True if the retry worker task started and is still running (F32)."""

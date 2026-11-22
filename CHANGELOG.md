@@ -53,7 +53,9 @@ adheres to [Semantic Versioning](https://semver.org/).
   process ends itself cleanly so it is started afresh. Every step is a
   `component` system event (activity log, operations report) and counted in
   `alertd_component_restarts_total`. Also fixed: an input manager whose first
-  start failed could never be started again.
+  start failed could never be started again. A delivery worker whose task died
+  with an exception is restarted like any dead task (its stop re-raised the
+  exception, and the supervisor gave it up at once).
 
 - **Operations report — `GET /v1/reports/operations?days=7`** (scope `read`)
   and `scripts/ops_report.py` (Markdown). Answers, from the database alone:
