@@ -64,8 +64,11 @@ Also exported: `alertd_fires_total`, `alertd_escalations_total`,
 `alertd_dispatch_latency_ms`, `alertd_dispatch_failures_total`,
 `alertd_channel_breaker_state`, `alertd_input_msg_lag_sec`,
 `alertd_input_connected`, `alertd_log_table_rows`, `alertd_aggregate_overflow`,
-`alertd_retention_runs_total`, `alertd_retention_rows_deleted_total`,
-`alertd_retention_last_run_timestamp` and `klopot_activity_dropped_total`
+`alertd_retention_runs_total` (`result`: `success`, `error`, or `retried` — a
+MySQL deadlock / lock wait rolled the hourly sweep back and it ran again at
+once, up to three times), `alertd_retention_rows_deleted_total`,
+`alertd_retention_last_run_timestamp` (the last sweep that ended, success or
+error — not the last success) and `klopot_activity_dropped_total`
 (activity-log rows dropped because the writer queue was full —
 [ACTIVITY_LOG.md](ACTIVITY_LOG.md)). Help texts are in `app/metrics.py`.
 

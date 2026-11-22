@@ -27,6 +27,7 @@ from typing import Any
 from urllib.parse import parse_qsl, quote_plus
 
 from ..config import get_settings
+from ..db.session import is_transient_lock_error, mysql_error_code
 from ..secrets_registry import SECRET_FIELDS
 from ..utils.redact import collapse_urls, redact_url, safe_url_display
 from ..utils.time import utc_now
@@ -174,20 +175,8 @@ def note_exchange(
 # ── Writer ─────────────────────────────────────────────────────────
 
 
-# MySQL deadlock / lock wait timeout: the transaction was rolled back whole.
-_TRANSIENT_CODES = {1213, 1205}
 _WRITE_ATTEMPTS = 3
 _RETRY_BACKOFF_SEC = 0.2
-
-
-def _code(e: BaseException) -> int | None:
-    orig = getattr(e, "orig", None)
-    args = getattr(orig, "args", None) or ()
-    return args[0] if args and isinstance(args[0], int) else None
-
-
-def _transient(e: BaseException) -> bool:
-    return _code(e) in _TRANSIENT_CODES
 
 
 class ActivityWriter:
@@ -243,9 +232,9 @@ class ActivityWriter:
                 # A deadlock or lock wait is transient: the whole transaction
                 # was rolled back, so writing it again cannot duplicate a row
                 # (rc.9 review RC-01: a 1213 lost a batch, uncounted).
-                if attempt < _WRITE_ATTEMPTS and _transient(e):
+                if attempt < _WRITE_ATTEMPTS and is_transient_lock_error(e):
                     logger.warning("activity log: %s writing %d row(s), retrying (%d/%d)",
-                                   _code(e) or type(e).__name__, len(batch), attempt, _WRITE_ATTEMPTS)
+                                   mysql_error_code(e) or type(e).__name__, len(batch), attempt, _WRITE_ATTEMPTS)
                     await asyncio.sleep(_RETRY_BACKOFF_SEC * attempt)
                     continue
                 # The log must never take the service down: drop the rows,

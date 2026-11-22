@@ -192,7 +192,7 @@ AGGREGATE_OVERFLOW = Gauge(
 RETENTION_RUNS_TOTAL = Counter(
     "alertd_retention_runs_total",
     "Total retention sweep runs, by outcome.",
-    ["result"],  # success | error
+    ["result"],  # success | error | retried (a deadlock retried at once)
     registry=REGISTRY,
 )
 

@@ -27,6 +27,22 @@ def affected_rows(result: Result[Any]) -> int:
     return cast(CursorResult[Any], result).rowcount or 0
 
 
+# MySQL deadlock / lock wait timeout: the transaction was rolled back whole,
+# so running it again cannot apply it twice.
+TRANSIENT_LOCK_CODES = frozenset({1213, 1205})
+
+
+def mysql_error_code(e: BaseException) -> int | None:
+    """The MySQL error number behind a SQLAlchemy / DBAPI error, if any."""
+    orig = getattr(e, "orig", None)
+    args = getattr(orig, "args", None) or ()
+    return args[0] if args and isinstance(args[0], int) else None
+
+
+def is_transient_lock_error(e: BaseException) -> bool:
+    return mysql_error_code(e) in TRANSIENT_LOCK_CODES
+
+
 # Module-level engine and session factory — created at startup.
 _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
