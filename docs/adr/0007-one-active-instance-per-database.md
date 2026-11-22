@@ -52,7 +52,9 @@ already decides when components start, so it is the natural gate.
   should talk to one instance. The reverse proxy can follow readiness.
 - The lock name is per database, so two Klopots on two databases of one
   server do not collide; a renamed database is a new lock.
-- One more connection per process is held for the process's lifetime.
+- One more connection per process is held for the process's lifetime —
+  from an engine of its own without a pool, so it never takes a slot of
+  `ALERTD_DATABASE_POOL_SIZE` (Codex review 2026-11-22, CW-10).
 
 ## Alternatives
 

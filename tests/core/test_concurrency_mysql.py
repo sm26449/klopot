@@ -236,3 +236,28 @@ async def test_one_instance_lock_per_database(db_session):
     finally:
         await first.release()
         await second.release()
+
+
+async def test_the_instance_lock_takes_no_slot_of_the_application_pool(db_session):
+    """Codex review 2026-11-22 CW-10: the lock's connection, held for the
+    process's lifetime, came from the application's pool — with
+    pool_size=1, max_overflow=0 no request could get a connection."""
+    from sqlalchemy import text
+
+    from app.core.instance_lock import InstanceLock
+    from app.db.session import get_engine
+
+    app_engine = get_engine()
+    pool = app_engine.pool
+    before = pool.checkedout() if hasattr(pool, "checkedout") else None
+    lock = InstanceLock()
+    try:
+        assert await lock.try_acquire() is True
+        assert lock._conn is not None and lock._conn.engine is not app_engine
+        if before is not None:
+            assert pool.checkedout() == before
+        async with app_engine.connect() as conn:   # the application still connects
+            assert (await conn.execute(text("SELECT 1"))).scalar_one() == 1
+    finally:
+        await lock.release()
+    assert lock._engine is None

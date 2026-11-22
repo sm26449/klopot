@@ -18,7 +18,7 @@ import logging
 from typing import Any
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 logger = logging.getLogger(__name__)
 
@@ -28,19 +28,23 @@ LOCK_PREFIX = "klopot:active:"
 class InstanceLock:
     def __init__(self) -> None:
         self._conn: AsyncConnection | None = None
+        # The lock's connection comes from an engine of its own, not from the
+        # application's pool, which it would hold for good (CW-10).
+        self._engine: AsyncEngine | None = None
         self._name: str | None = None
         self.held = False
         # Why this instance is not active, for health ("another instance …").
         self.detail: str | None = None
 
     async def _connection(self) -> tuple[AsyncConnection | None, str]:
-        from ..db.session import get_engine
+        from ..db.session import create_dedicated_engine, get_engine
 
-        engine = get_engine()
-        if engine.dialect.name != "mysql":
+        if get_engine().dialect.name != "mysql":
             return None, ""
         if self._conn is None or self._conn.closed:
-            self._conn = await engine.connect()
+            if self._engine is None:
+                self._engine = create_dedicated_engine()
+            self._conn = await self._engine.connect()
             db = (await self._conn.execute(text("SELECT DATABASE()"))).scalar_one() or "default"
             # GET_LOCK names are at most 64 characters.
             self._name = (LOCK_PREFIX + str(db))[:64]
@@ -96,6 +100,9 @@ class InstanceLock:
                 pass
         self.held = False
         await self._drop()
+        engine, self._engine = self._engine, None
+        if engine is not None:
+            await engine.dispose()
 
     async def _drop(self) -> None:
         conn, self._conn = self._conn, None

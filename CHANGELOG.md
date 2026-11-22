@@ -44,7 +44,8 @@ adheres to [Semantic Versioning](https://semver.org/).
   only (ADR-0007). A standby refuses changes the active instance would
   have to reload — inputs, variables, rules, config import, packs, an
   incident's manual resolve — with 503 `instance_standby`, and never starts
-  an input.
+  an input. The lock's connection comes from an engine of its own, outside
+  the application's connection pool.
 
 - **A supervisor for the essential components** (`app/core/supervisor.py`):
   the input manager, rule engine, scheduler and delivery worker are started
