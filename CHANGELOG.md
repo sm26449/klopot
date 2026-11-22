@@ -39,13 +39,19 @@ adheres to [Semantic Versioning](https://semver.org/).
   migration 0047): each gate with what it saw — the snooze that held it, the
   repeat limit's last fire and when it frees, the delivery gate's value, the
   channels quiet hours or a channel snooze left out (also when others were
-  kept: before, such an alert just showed "sent") — and, for a rule, its
-  condition and every variable it read, with value, age and fresh / stale /
-  missing. `GET /v1/log/{id}/trace` (scope `read`) adds the rule's run-state
-  changes around the fire, deliveries, attempts and a timeline, with a
-  one-line summary; the Log drawer shows it under **In short**, and
+  kept: before, such an alert just showed "sent"; quiet hours name only the
+  window in force) — and, for a rule, its condition (and recovery
+  expression) and every variable it read, with value, age and fresh / stale /
+  missing, as they were when the rule was evaluated (at most 20, text at most
+  200 characters). A recovery notice records the recovery; an `unknown_type`
+  row the rule that fired it. `GET /v1/log/{id}/trace` (scope `read`) adds
+  the rule's run-state changes around the fire, deliveries, attempts and a
+  timeline, with a one-line summary; every URL in its errors is reduced to
+  `scheme://host/…`. The Log drawer shows it under **In short**, and
   `#/log?id=<id>` links to one alert. Older rows are reconstructed from
-  today's data and marked so. Stage C2 of the production week audit.
+  today's data and marked so — the rule part separately when only the
+  decision was recorded. Stage C2 of the production week audit; corrected
+  after an independent readiness review (RR-03, -04, -07, -08, -12).
 
 - **One active instance per database.** The first process takes the MySQL
   named lock `klopot:active:<database>` and runs the background work; any
@@ -84,7 +90,8 @@ adheres to [Semantic Versioning](https://semver.org/).
   undelivered or without data (failed and overdue deliveries, input outages
   with their length, rules in `no_data`). What the production week audit of
   2026-11-21 did by hand. Each notification row is matched to one firing at
-  most (per instance for a parametric rule); an outage that began before the
+  most (per instance — the one recorded with the row, also after the rule's
+  `for_each` changed); an outage that began before the
   window and is still open is listed; a section read from a capped query is
   named in `truncated`.
 
@@ -115,6 +122,14 @@ adheres to [Semantic Versioning](https://semver.org/).
   within a second never reached the activity log (`system_events` had two
   rows in a week of production). The event that ends an outage says how long
   it lasted, and input events now carry the input's id.
+- **An edit of a wildcard aggregate keeps its members.** Changing an
+  aggregate over `site/+/power` (even only its staleness window) kept the
+  members whose topic equalled the pattern — none — so its value vanished
+  until every member published again. Members are now matched to the pattern.
+- **A deadlock no longer costs the retention sweep an hour.** A MySQL
+  deadlock or lock wait rolls the sweep back whole; it is now run again at
+  once, up to three times (`alertd_retention_runs_total{result="retried"}`).
+  Seen once in production on 2026-11-22.
 
 ## [Unreleased]
 
