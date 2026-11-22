@@ -34,7 +34,13 @@ or stuck component on its own.
    keep their inline first attempt: their callers read its outcome.
 2. **The worker sends in one lane per channel** (at most `MAX_LANES` = 8 at
    once, a session each; one at a time on SQLite): channels in parallel, one
-   channel's rows in due order, so a "resolved" never overtakes its "firing".
+   channel's rows in due order (`next_attempt_at`), so a "resolved" written
+   after its "firing" is not sent before it while both are due. This is not a
+   strict FIFO per episode: a "firing" waiting for a retry (backoff) or held
+   by another lane's lease is skipped, and the "resolved" behind it may go
+   first; incident policy may also cancel a "firing" never sent. Blocking a
+   channel behind one retry would delay every later alert instead (Codex
+   review 2026-11-22).
    The poll every 10 s stays as the safety net. Double sends stay prevented by
    the same mechanisms as before: the lease compare-and-set per row, the
    idempotency key, the success CAS.

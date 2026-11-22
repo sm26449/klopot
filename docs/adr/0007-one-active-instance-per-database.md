@@ -47,11 +47,25 @@ already decides when components start, so it is the natural gate.
 ## Consequences
 
 - A second instance is harmless and visible (readiness 503, a `component`
-  system event `instance standby`), and a hot standby is possible for free.
+  system event `instance standby`), and a hot standby is possible — for
+  reads; configuration changes go to the active instance (point 3).
 - `POST /v1/fire` on a standby still makes its inline first attempt; clients
   should talk to one instance. The reverse proxy can follow readiness.
 - The lock name is per database, so two Klopots on two databases of one
   server do not collide; a renamed database is a new lock.
+- **A guard with periodic detection, not strict fencing** (Codex review
+  2026-11-22, CW-02). The lock lives on its own connection; the work runs on
+  others. When that connection is lost (killed, network), MySQL frees the
+  lock at once and a standby may take it, while the old instance stays
+  active until its next check (nominally 15 s, longer if the supervisor is
+  waiting on a start or stop) — both may then evaluate and send. Deliveries
+  are protected by the lease compare-and-set, idempotency keys and dedup
+  claims; input polling, digests, rate limits and engine state are not. Strict
+  exclusivity would need an epoch carried by every write and a stop of
+  external effects on loss of ownership: not done, as a deliberate scope.
+  Migrations run before the lock is taken, so the lock does not serialise
+  two migrations either; run one instance during an upgrade.
+- "Takes over within 15 s" is the nominal check interval, not a bound.
 - One more connection per process is held for the process's lifetime —
   from an engine of its own without a pool, so it never takes a slot of
   `ALERTD_DATABASE_POOL_SIZE` (Codex review 2026-11-22, CW-10).

@@ -185,7 +185,10 @@ unwritten second.
 ## Retention
 
 The existing retention task sweeps the three tables with
-`log_retention_days` (default 90), in batches, like `notifications_log`.
+`log_retention_days` (default 90), like `notifications_log`: one `DELETE`
+per table per sweep, in one transaction — not in batches. A first sweep after
+a long gap, or after lowering the retention, deletes everything due at once
+(review 2026-11-22: batching is a known improvement, not done).
 
 ## Access
 
