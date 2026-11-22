@@ -121,28 +121,25 @@ async def _expected(session: AsyncSession, since: datetime, until: datetime,
                       NotificationLog.fired_at >= since - MATCH_BEFORE,
                       NotificationLog.fired_at <= until + MATCH_AFTER)
     rows = await _rows(session, select(NotificationLog.id, NotificationLog.rule_id, NotificationLog.fired_at,
-                                       NotificationLog.delivery_status, NotificationLog.suppressed_reason)
+                                       NotificationLog.delivery_status, NotificationLog.suppressed_reason,
+                                       NotificationLog.vars_payload, NotificationLog.explain)
                        .where(log_window).order_by(NotificationLog.fired_at, NotificationLog.id),
                        "expected", truncated)
-    # A parametric rule's row carries its instance: recorded in explain.rule
-    # (since 1.4, stage C2), or as the parameter in vars_payload ({"n": "f1"}).
+    # A row's instance: the one recorded with it (explain.rule, since 1.4,
+    # stage C2) whatever the rule is today — it may have lost or changed its
+    # for_each since (readiness review RR-06); for an older row of a rule
+    # that is parametric today, its parameter in vars_payload ({"n": "f1"}).
     instance_of: dict[str, str] = {}
-    if params:
-        for nid, rid, payload, explain in await _rows(
-                session, select(NotificationLog.id, NotificationLog.rule_id, NotificationLog.vars_payload,
-                                NotificationLog.explain)
-                .where(log_window, NotificationLog.rule_id.in_(params)).order_by(NotificationLog.fired_at),
-                "expected", truncated):
-            seen = explain.get("rule") if isinstance(explain, dict) else None
-            value = seen.get("instance") if isinstance(seen, dict) else None
-            if value is None and isinstance(payload, dict):
-                value = payload.get(params[rid])
-            if value is not None:
-                instance_of[nid] = str(value)
     by_rule: dict[int, list[tuple[datetime, str, str]]] = defaultdict(list)
-    for nid, rule_id, fired_at, status, reason in rows:
+    for nid, rule_id, fired_at, status, reason, payload, explain in rows:
         if rule_id is None:  # excluded by the query; narrows the type
             continue
+        seen = explain.get("rule") if isinstance(explain, dict) else None
+        value = seen.get("instance") if isinstance(seen, dict) else None
+        if value is None and rule_id in params and isinstance(payload, dict):
+            value = payload.get(params[rule_id])
+        if value is not None:
+            instance_of[nid] = str(value)
         by_rule[rule_id].append((fired_at, nid, _v(reason) if reason else _v(status) if status else "unknown"))
     times = {rid: [r[0] for r in logs] for rid, logs in by_rule.items()}
 

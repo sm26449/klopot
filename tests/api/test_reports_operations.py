@@ -261,3 +261,25 @@ async def test_the_recorded_instance_matches_a_parametric_row(db_client, db_sess
     await db_session.commit()
     expected = (await _report(db_client, admin_key))["expected"]
     assert [(m["rule"], m["instance"]) for m in expected["missing"]] == [("ov_v2", "f1")]
+
+
+async def test_the_recorded_instance_counts_after_the_rule_lost_its_for_each(db_client, db_session, admin_key,
+                                                                            make_rule, make_template):
+    """Readiness review RR-06: the recorded instance was read only for rules
+    that are parametric today; after for_each was removed, f2's row matched
+    f1 and f2 was reported missing."""
+    db_session.add(make_template(type="door"))
+    rule = make_rule(name="was_para", template_type="door", condition_expr="x", vars_extract=[])
+    db_session.add(rule)
+    await db_session.flush()
+    t = utc_now().replace(microsecond=0) - timedelta(hours=1)
+    db_session.add_all([
+        RuleTransition(rule_id=rule.id, at=t, from_state="pending", to_state="firing", instance="f1"),
+        RuleTransition(rule_id=rule.id, at=t, from_state="pending", to_state="firing", instance="f2"),
+        NotificationLog(id="r2b", type="door", severity=Severity.warning, title="t", rule_id=rule.id, fired_at=t,
+                        delivery_status=DeliveryStatus.sent, vars_payload={},
+                        explain={"v": 1, "rule": {"instance": "f2"}}),
+    ])
+    await db_session.commit()
+    expected = (await _report(db_client, admin_key))["expected"]
+    assert [(m["rule"], m["instance"]) for m in expected["missing"]] == [("was_para", "f1")]
