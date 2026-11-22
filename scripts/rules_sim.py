@@ -143,16 +143,16 @@ def _throttled_rows(s: Sim, name: str) -> int:
 
 def _stale_edit(s: Sim) -> None:
     """Raise the heartbeat's stale_after_sec, as on 2026-11-21 (W-06)."""
-    before = api.get("/v1/variables/sim.hb").json()
-    expect(before["value_state"] == "fresh", f"sim.hb before the edit: {before['value_state']}")
-    r = api.patch("/v1/variables/sim.hb", json={"config": {**before["config"], "stale_after_sec": 172800}})
-    expect(r.status_code == 200, f"PATCH sim.hb: {r.status_code} {r.text[:200]}")
+    before = api.get("/v1/variables/sim.stalehb").json()
+    expect(before["value_state"] == "fresh", f"sim.stalehb before the edit: {before['value_state']}")
+    r = api.patch("/v1/variables/sim.stalehb", json={"config": {**before["config"], "stale_after_sec": 172800}})
+    expect(r.status_code == 200, f"PATCH sim.stalehb: {r.status_code} {r.text[:200]}")
     time.sleep(1)
-    after = api.get("/v1/variables/sim.hb").json()
+    after = api.get("/v1/variables/sim.stalehb").json()
     expect(after["value_state"] == "fresh" and after["last_value"] is True,
-           f"sim.hb after the edit: {after['value_state']} {after['last_value']!r} (value dropped)")
+           f"sim.stalehb after the edit: {after['value_state']} {after['last_value']!r} (value dropped)")
     expect(after["last_value_at"] == before["last_value_at"],
-           f"sim.hb arrived at {before['last_value_at']}, now says {after['last_value_at']}")
+           f"sim.stalehb arrived at {before['last_value_at']}, now says {after['last_value_at']}")
 
 
 def both(*checks: Callable[[Sim], None]) -> Callable[[Sim], None]:
@@ -421,9 +421,9 @@ SCENARIOS: list[Scenario] = [
     Scenario(
         "stale_edit",
         "a retained heartbeat keeps its value when only its stale_after_sec is edited; no false alert (W-06, CW-08)",
-        [mvar("sim.hb", "sim/hb", type_="boolean", stale=600, json_path="ok")],
-        [rule("sim_stale_edit", 'var_age("sim.hb") > 3600 OR NOT sim.hb')],
-        [Phase([("sim/hb", {"ok": True}, 0, True)], silent("sim_stale_edit", "ok")),
+        [mvar("sim.stalehb", "sim/stalehb", type_="boolean", stale=600, json_path="ok")],
+        [rule("sim_stale_edit", 'var_age("sim.stalehb") > 3600 OR NOT sim.stalehb')],
+        [Phase([("sim/stalehb", {"ok": True}, 0, True)], silent("sim_stale_edit", "ok")),
          Phase([], both(_stale_edit, lambda s: s.mark("sim_stale_edit"))),
          Phase([], silent("sim_stale_edit", "ok"))],
     ),
