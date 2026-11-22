@@ -144,7 +144,10 @@ class VariableResolver:
         # republish for a while (retained-only MQTT sources may not replay).
         # An aggregate whose binding changed (or a brand-new one) keeps only
         # the members whose topic is still part of its membership — old
-        # members that no longer apply are forgotten.
+        # members that no longer apply are forgotten. Membership is a topic
+        # match, not string equality: a member of ``site/+/power`` is
+        # ``site/a/power`` (readiness review RR-05 — a stale-only edit of a
+        # wildcard aggregate emptied its buffer).
         old_buffers = self._agg_buffers
         new_buffers: dict[str, dict[str, Any]] = {}
         for m in mappings:
@@ -154,10 +157,10 @@ class VariableResolver:
             if m.name not in invalidated:
                 new_buffers[m.name] = prev
             else:
-                member_topics = set(self._topics_for(m))
+                patterns = self._topics_for(m)
                 new_buffers[m.name] = {
                     topic: val for topic, val in prev.items()
-                    if topic in member_topics
+                    if any(_topic_matches(p, topic) for p in patterns)
                 }
         self._agg_buffers = new_buffers
 

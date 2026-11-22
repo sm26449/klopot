@@ -103,3 +103,23 @@ async def test_deleted_aggregate_drops_its_buffer(resolver, cache):
 
     resolver.replace_mappings([])                 # removed entirely
     assert resolver._agg_buffers == {}            # no orphan buffer retained
+
+
+async def test_a_stale_only_edit_of_a_wildcard_aggregate_keeps_its_members(resolver, cache):
+    """Readiness review RR-05: members were kept by string equality with the
+    pattern, so ``pv/+`` kept none of ``pv/1``, ``pv/2`` — the sum vanished
+    until the next publish (the W-06 failure mode, for aggregates)."""
+    resolver.replace_mappings([_agg(topics=("pv/+",), stale=300)])
+    await resolver.handle_inbound("pv/1", 10, "mqtt")
+    await resolver.handle_inbound("pv/2", 20, "mqtt")
+    assert cache.value("pv.total") == 30.0
+
+    invalidated = resolver.replace_mappings([_agg(topics=("pv/+",), stale=600)])
+    assert "pv.total" in invalidated
+    await resolver.recompute_aggregates(only={"pv.total"})
+    assert cache.value("pv.total") == 30.0
+
+    # A narrower pattern still drops the members that left it.
+    resolver.replace_mappings([_agg(topics=("pv/1",), stale=600)])
+    await resolver.recompute_aggregates(only={"pv.total"})
+    assert cache.value("pv.total") == 10.0
