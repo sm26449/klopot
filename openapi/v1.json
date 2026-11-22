@@ -3209,6 +3209,76 @@
         "title": "LogEntryRead",
         "type": "object"
       },
+      "LogTrace": {
+        "properties": {
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/TraceAttempt"
+            },
+            "title": "Attempts",
+            "type": "array"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TraceDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deliveries": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryRead"
+            },
+            "title": "Deliveries",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TraceRule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "$ref": "#/components/schemas/TraceSummary"
+          },
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/TraceEvent"
+            },
+            "title": "Timeline",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "recorded",
+          "summary"
+        ],
+        "title": "LogTrace",
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "password": {
@@ -6954,6 +7024,293 @@
           }
         },
         "title": "TestRuleBody",
+        "type": "object"
+      },
+      "TraceAttempt": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "attempt_no": {
+            "title": "Attempt No",
+            "type": "integer"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "http_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Http Status"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "channel",
+          "attempt_no",
+          "outcome",
+          "duration_ms"
+        ],
+        "title": "TraceAttempt",
+        "type": "object"
+      },
+      "TraceDecision": {
+        "properties": {
+          "channels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "duplicate_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate Of"
+          },
+          "inhibited_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inhibited By"
+          },
+          "routed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Routed",
+            "type": "array"
+          },
+          "steps": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "title": "TraceDecision",
+        "type": "object"
+      },
+      "TraceEvent": {
+        "description": "One step of the timeline: ``kind`` rule | fired | decision | attempt |\nacknowledged | escalated; ``code`` + ``params`` as in the summary.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          }
+        },
+        "required": [
+          "at",
+          "kind",
+          "code"
+        ],
+        "title": "TraceEvent",
+        "type": "object"
+      },
+      "TraceRule": {
+        "properties": {
+          "condition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condition"
+          },
+          "condition_now": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condition Now"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "instance": {
+            "default": "",
+            "title": "Instance",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "persist_n": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Persist N"
+          },
+          "transitions": {
+            "items": {
+              "$ref": "#/components/schemas/TraceTransition"
+            },
+            "title": "Transitions",
+            "type": "array"
+          },
+          "values": {
+            "additionalProperties": true,
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "TraceRule",
+        "type": "object"
+      },
+      "TraceSummary": {
+        "description": "One line on why this alert went (or did not go) out. ``code`` names the\nmessage (the admin UI translates it), ``params`` fills it.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "TraceSummary",
+        "type": "object"
+      },
+      "TraceTransition": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "from_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From State"
+          },
+          "instance": {
+            "default": "",
+            "title": "Instance",
+            "type": "string"
+          },
+          "to_state": {
+            "title": "To State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "to_state"
+        ],
+        "title": "TraceTransition",
         "type": "object"
       },
       "UndeliveredSection": {
@@ -11279,6 +11636,55 @@
           "log"
         ],
         "x-required-scope": "ack"
+      }
+    },
+    "/v1/log/{notif_id}/trace": {
+      "get": {
+        "description": "Everything about one notification on one page (stage C2): a summary code (why it was sent or held, with its parameters), the rule with the values it read and its run-state changes around the fire, each gate's view as recorded when it fired, every delivery and attempt, and a timeline. `recorded: false` for a row from before migration 0047: the rule, the throttle's previous fire and the snooze are then looked up from today's data. docs/API.md \"Alert explanation\".",
+        "operationId": "trace_log_entry_v1_log__notif_id__trace_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "notif_id",
+            "required": true,
+            "schema": {
+              "title": "Notif Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogTrace"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Explain one alert: rule, decision, deliveries, timeline",
+        "tags": [
+          "log"
+        ],
+        "x-required-scope": "read"
       }
     },
     "/v1/meta/kinds": {

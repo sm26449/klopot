@@ -840,6 +840,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/log/{notif_id}/trace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Explain one alert: rule, decision, deliveries, timeline
+         * @description Everything about one notification on one page (stage C2): a summary code (why it was sent or held, with its parameters), the rule with the values it read and its run-state changes around the fire, each gate's view as recorded when it fired, every delivery and attempt, and a timeline. `recorded: false` for a row from before migration 0047: the rule, the throttle's previous fire and the snooze are then looked up from today's data. docs/API.md "Alert explanation".
+         */
+        get: operations["trace_log_entry_v1_log__notif_id__trace_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/meta/kinds": {
         parameters: {
             query?: never;
@@ -2803,6 +2823,24 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** LogTrace */
+        LogTrace: {
+            /** Attempts */
+            attempts?: components["schemas"]["TraceAttempt"][];
+            decision?: components["schemas"]["TraceDecision"] | null;
+            /** Deliveries */
+            deliveries?: components["schemas"]["DeliveryRead"][];
+            /** Id */
+            id: string;
+            /** Notes */
+            notes?: string[];
+            /** Recorded */
+            recorded: boolean;
+            rule?: components["schemas"]["TraceRule"] | null;
+            summary: components["schemas"]["TraceSummary"];
+            /** Timeline */
+            timeline?: components["schemas"]["TraceEvent"][];
+        };
         /** LoginRequest */
         LoginRequest: {
             /** Password */
@@ -4125,6 +4163,108 @@ export interface components {
             };
             /** Instance */
             instance?: string | null;
+        };
+        /** TraceAttempt */
+        TraceAttempt: {
+            /** At */
+            at: string | null;
+            /** Attempt No */
+            attempt_no: number;
+            /** Channel */
+            channel: string;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Error */
+            error?: string | null;
+            /** Http Status */
+            http_status?: number | null;
+            /** Outcome */
+            outcome: string;
+        };
+        /** TraceDecision */
+        TraceDecision: {
+            /** Channels */
+            channels?: string[];
+            /** Duplicate Of */
+            duplicate_of?: string | null;
+            /** Inhibited By */
+            inhibited_by?: string | null;
+            /** Routed */
+            routed?: string[];
+            /** Steps */
+            steps?: {
+                [key: string]: unknown;
+            }[];
+        };
+        /**
+         * TraceEvent
+         * @description One step of the timeline: ``kind`` rule | fired | decision | attempt |
+         *     acknowledged | escalated; ``code`` + ``params`` as in the summary.
+         */
+        TraceEvent: {
+            /** At */
+            at: string | null;
+            /** Code */
+            code: string;
+            /** Kind */
+            kind: string;
+            /** Params */
+            params?: {
+                [key: string]: unknown;
+            };
+        };
+        /** TraceRule */
+        TraceRule: {
+            /** Condition */
+            condition?: string | null;
+            /** Condition Now */
+            condition_now?: string | null;
+            /** Id */
+            id: number;
+            /**
+             * Instance
+             * @default
+             */
+            instance: string;
+            /** Name */
+            name: string;
+            /** Persist N */
+            persist_n?: number | null;
+            /** Transitions */
+            transitions?: components["schemas"]["TraceTransition"][];
+            /** Values */
+            values?: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * TraceSummary
+         * @description One line on why this alert went (or did not go) out. ``code`` names the
+         *     message (the admin UI translates it), ``params`` fills it.
+         */
+        TraceSummary: {
+            /** Code */
+            code: string;
+            /** Params */
+            params?: {
+                [key: string]: unknown;
+            };
+        };
+        /** TraceTransition */
+        TraceTransition: {
+            /** At */
+            at: string | null;
+            /** Detail */
+            detail?: string | null;
+            /** From State */
+            from_state?: string | null;
+            /**
+             * Instance
+             * @default
+             */
+            instance: string;
+            /** To State */
+            to_state: string;
         };
         /** UndeliveredSection */
         UndeliveredSection: {
@@ -6194,6 +6334,37 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    trace_log_entry_v1_log__notif_id__trace_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notif_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogTrace"];
                 };
             };
             /** @description Validation Error */

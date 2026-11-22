@@ -161,6 +161,41 @@ Exposes `alertd_fires_total`, `alertd_dispatch_latency_ms`,
 `alertd_dispatch_failures_total`, `alertd_rule_eval_duration_ms`, queue-age
 gauges, `klopot_activity_dropped_total`, and more.
 
+### Alert explanation — `GET /v1/log/{id}/trace` (scope `read`)
+
+Since 1.4: why one notification was sent or held, on one page. When an alert
+fires the dispatcher records its decision on the row (`notifications_log.explain`):
+
+- **`decision.steps`** — each gate it went through, in order, with what it saw
+  (the first deny ends the list):
+  `snooze` (`snooze`: id, scope, target, until, reason) ·
+  `channel_snooze` (`removed`: channels) ·
+  `silencing` (`skipped`: an administrator's test fire) ·
+  `throttle` (`last_fired_at`, `min_repeat_min`, `free_at`; or `reserved_by`
+  when a concurrent fire took the slot) ·
+  `delivery_gate` (`variable`, `value`, `min`) ·
+  `quiet_hours` (`removed`: `{channel, window, by: template | channel}`) ·
+  `channels` (none left; `routed`) · `enabled` (template disabled).
+  Each has `ok`. `decision.routed` / `decision.channels` are the channels the
+  template routes to and the ones kept; `inhibited_by`, `duplicate_of` when set.
+- **`rule`** (a rule fire) — name, instance, the condition when it fired and
+  `condition_now` if it changed since, `persist_n`, and every variable the
+  condition reads — also through `var_age("…")` / `has("…")` — with `value`,
+  `age_sec` and `state` (`fresh` / `stale` / `missing`). `transitions`: the
+  rule's run-state changes, five on each side of the fire.
+- **`summary`** — `code` and `params`: `sent` / `partial` / `failed` /
+  `pending` (`channels`, `failed`, `muted`: channels left out by quiet hours or
+  a channel snooze), `throttled`, `snoozed`, `snoozed_channels`, `below_gate`,
+  `quiet_hours`, `no_route`, `gated`, `inhibited`, `duplicate`, `disabled`,
+  `unknown_type`, `suppressed`.
+- **`deliveries`**, **`attempts`** (errors redacted) and a **`timeline`** of
+  all of it (`kind`: `rule`, `fired`, `decision`, `attempt`, `escalated`,
+  `acknowledged`).
+
+A row from before migration 0047 has `recorded: false` and the note
+`reconstructed`: the rule, the throttle's previous sent fire and the snooze in
+force at the time are looked up from today's data, which may have changed.
+
 ### Operations report — `GET /v1/reports/operations?days=7` (scope `read`)
 
 Three questions over the last `days` days (1–90, default 7), from the database

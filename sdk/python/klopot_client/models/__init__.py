@@ -100,6 +100,7 @@ from .log_entry_read import LogEntryRead
 from .log_entry_read_failed_channels import LogEntryReadFailedChannels
 from .log_entry_read_vars_payload_type_0 import LogEntryReadVarsPayloadType0
 from .log_stats_v1_log_stats_get_response_log_stats_v1_log_stats_get import LogStatsV1LogStatsGetResponseLogStatsV1LogStatsGet
+from .log_trace import LogTrace
 from .login_request import LoginRequest
 from .login_response import LoginResponse
 from .me_response import MeResponse
@@ -223,6 +224,16 @@ from .template_update_quiet_hours_type_0 import TemplateUpdateQuietHoursType0
 from .test_channel_v1_channels_channel_id_test_post_response_test_channel_v1_channels_channel_id_test_post import TestChannelV1ChannelsChannelIdTestPostResponseTestChannelV1ChannelsChannelIdTestPost
 from .test_rule_body import TestRuleBody
 from .test_rule_body_context import TestRuleBodyContext
+from .trace_attempt import TraceAttempt
+from .trace_decision import TraceDecision
+from .trace_decision_steps_item import TraceDecisionStepsItem
+from .trace_event import TraceEvent
+from .trace_event_params import TraceEventParams
+from .trace_rule import TraceRule
+from .trace_rule_values import TraceRuleValues
+from .trace_summary import TraceSummary
+from .trace_summary_params import TraceSummaryParams
+from .trace_transition import TraceTransition
 from .undelivered_section import UndeliveredSection
 from .user_read import UserRead
 from .validate_config_v1_config_validate_post_response_validate_config_v1_config_validate_post import ValidateConfigV1ConfigValidatePostResponseValidateConfigV1ConfigValidatePost
@@ -346,6 +357,7 @@ __all__ = (
     "LoginRequest",
     "LoginResponse",
     "LogStatsV1LogStatsGetResponseLogStatsV1LogStatsGet",
+    "LogTrace",
     "MeResponse",
     "MetaKindsV1MetaKindsGetResponseMetaKindsV1MetaKindsGet",
     "NotificationSummary",
@@ -467,6 +479,16 @@ __all__ = (
     "TestChannelV1ChannelsChannelIdTestPostResponseTestChannelV1ChannelsChannelIdTestPost",
     "TestRuleBody",
     "TestRuleBodyContext",
+    "TraceAttempt",
+    "TraceDecision",
+    "TraceDecisionStepsItem",
+    "TraceEvent",
+    "TraceEventParams",
+    "TraceRule",
+    "TraceRuleValues",
+    "TraceSummary",
+    "TraceSummaryParams",
+    "TraceTransition",
     "UndeliveredSection",
     "UserRead",
     "ValidateConfigV1ConfigValidatePostResponseValidateConfigV1ConfigValidatePost",

@@ -96,3 +96,89 @@ class DeliveryRead(BaseModel):
 
 class LogEntryDetail(LogEntryRead):
     deliveries: list[DeliveryRead] = Field(default_factory=list)
+
+
+# ── Alert explanation: GET /v1/log/{id}/trace (stage C2) ─────────────
+
+
+class TraceSummary(BaseModel):
+    """One line on why this alert went (or did not go) out. ``code`` names the
+    message (the admin UI translates it), ``params`` fills it."""
+    code: str
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class TraceTransition(BaseModel):
+    at: datetime
+    from_state: str | None = None
+    to_state: str
+    detail: str | None = None
+    instance: str = ""
+
+    @field_serializer("at")
+    def _serialize_utc_dates(self, value: datetime | None) -> str | None:
+        return _as_utc_iso(value)
+
+
+class TraceRule(BaseModel):
+    id: int
+    name: str
+    instance: str = ""
+    # The condition when it fired (recorded), and now — when it changed since.
+    condition: str | None = None
+    condition_now: str | None = None
+    persist_n: int | None = None
+    # name → {"value", "age_sec", "state": fresh | stale | missing}; empty
+    # for a row recorded before 0047.
+    values: dict[str, Any] = Field(default_factory=dict)
+    transitions: list[TraceTransition] = Field(default_factory=list)
+
+
+class TraceDecision(BaseModel):
+    routed: list[str] = Field(default_factory=list)
+    channels: list[str] = Field(default_factory=list)
+    # Each gate's view in order: {"gate", "ok", …} (docs/API.md).
+    steps: list[dict[str, Any]] = Field(default_factory=list)
+    inhibited_by: str | None = None
+    duplicate_of: str | None = None
+
+
+class TraceAttempt(BaseModel):
+    at: datetime
+    channel: str
+    attempt_no: int
+    outcome: str
+    duration_ms: int
+    http_status: int | None = None
+    error: str | None = None
+
+    @field_serializer("at")
+    def _serialize_utc_dates(self, value: datetime | None) -> str | None:
+        return _as_utc_iso(value)
+
+
+class TraceEvent(BaseModel):
+    """One step of the timeline: ``kind`` rule | fired | decision | attempt |
+    acknowledged | escalated; ``code`` + ``params`` as in the summary."""
+    at: datetime
+    kind: str
+    code: str
+    params: dict[str, Any] = Field(default_factory=dict)
+
+    @field_serializer("at")
+    def _serialize_utc_dates(self, value: datetime | None) -> str | None:
+        return _as_utc_iso(value)
+
+
+class LogTrace(BaseModel):
+    id: str
+    # False: the row predates the recorded explanation (migration 0047); what
+    # is shown was reconstructed from today's data and may differ.
+    recorded: bool
+    summary: TraceSummary
+    rule: TraceRule | None = None
+    decision: TraceDecision | None = None
+    deliveries: list[DeliveryRead] = Field(default_factory=list)
+    attempts: list[TraceAttempt] = Field(default_factory=list)
+    timeline: list[TraceEvent] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
