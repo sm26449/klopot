@@ -137,3 +137,47 @@ async def test_an_old_throttled_row_is_reconstructed(db_client, db_session, admi
     assert tr["summary"]["code"] == "throttled"
     assert tr["summary"]["params"]["last_fired_at"] == (now - timedelta(minutes=6)).isoformat() + "Z"
     assert tr["summary"]["params"]["free_at"] == (now + timedelta(minutes=9)).isoformat() + "Z"
+
+
+async def test_a_token_in_a_webhook_path_never_leaves_the_trace(db_client, db_session, admin_key):
+    """Readiness review RR-04: redact_url knew Telegram's /bot<token>, not a
+    token in an arbitrary path (Slack /services/…), and failed_channels went
+    out as stored."""
+    canary = "T000/B000/CANARYSECRET"
+    url = f"https://hooks.example.test/services/{canary}"
+    now = utc_now().replace(microsecond=0)
+    db_session.add(NotificationLog(
+        id="ntf_hook", type="door", severity=Severity.warning, title="t", fired_at=now, rule_id=None,
+        dispatched_to=[], failed_channels={"hook": f"500 from {url}"}, delivery_status=DeliveryStatus.failed,
+        explain={"v": 1, "routed": ["hook"], "steps": [], "channels": ["hook"]}))
+    await db_session.flush()
+    d = Delivery(notification_id="ntf_hook", channel="hook", purpose="notification", state="failed", attempts=1,
+                 idempotency_key="ntf_hook:hook", last_error=f"POST {url}: 500")
+    db_session.add(d)
+    await db_session.flush()
+    db_session.add(DeliveryAttempt(delivery_id=d.id, notification_id="ntf_hook", channel="hook", kind="alert",
+                                   attempt_no=1, started_at=now, duration_ms=5, outcome="failed",
+                                   error=f"POST {url}: 500"))
+    await db_session.commit()
+    tr = await _trace(db_client, admin_key, "ntf_hook")
+    assert "CANARYSECRET" not in str(tr)
+    assert "hooks.example.test" in str(tr["summary"])           # where it went is still visible
+
+
+async def test_a_decision_recorded_without_its_rule_says_the_rule_is_rebuilt(db_client, db_session, admin_key,
+                                                                             make_rule):
+    """Readiness review RR-08: `recorded` covered the decision, not the rule."""
+    rule = make_rule(name="wide_v1", condition_expr="x > 1")
+    db_session.add(rule)
+    await db_session.flush()
+    payload = {f"v{i}": "y" * 300 for i in range(30)}
+    db_session.add(NotificationLog(
+        id="ntf_norule", type="door", severity=Severity.warning, title="t", fired_at=utc_now(), rule_id=rule.id,
+        dispatched_to=["ui"], failed_channels={}, delivery_status=DeliveryStatus.sent, vars_payload=payload,
+        explain={"v": 1, "routed": ["ui"], "steps": [], "channels": ["ui"]}))
+    await db_session.commit()
+    tr = await _trace(db_client, admin_key, "ntf_norule")
+    assert tr["recorded"] is True and tr["notes"] == ["rule_reconstructed"]
+    assert tr["rule"]["recorded"] is False
+    assert len(tr["rule"]["values"]) == 20 and tr["rule"]["values_omitted"] == 10
+    assert all(len(v["value"]) == 200 for v in tr["rule"]["values"].values())

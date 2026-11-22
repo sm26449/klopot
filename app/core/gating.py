@@ -163,8 +163,10 @@ async def evaluate(g: GateInput, session: AsyncSession) -> GateDecision:
         # service timezone, not server-local (docs/EDGE_CASES.md).
         channel_quiet = await _load_channel_quiet(channels, session)
         if g.template.quiet_hours or channel_quiet:
-            kept = _strip_quiet_channels(channels, g.template.quiet_hours, channel_quiet)
-            removed = [_quiet_view(c, g.template.quiet_hours, channel_quiet) for c in channels if c not in kept]
+            now_t = _tz_now_time()
+            kept = _strip_quiet_channels(channels, g.template.quiet_hours, channel_quiet, now_t)
+            removed = [_quiet_view(c, g.template.quiet_hours, channel_quiet, now_t)
+                       for c in channels if c not in kept]
             if removed:
                 steps.append({"gate": "quiet_hours", "ok": bool(kept), "removed": removed})
             channels = kept
@@ -185,11 +187,27 @@ def _snooze_view(s: Snooze) -> dict[str, Any]:
             "until": _iso(s.until) if s.until else None, "reason": s.reason}
 
 
-def _quiet_view(channel: str, template_q: dict[str, Any] | None, channel_q: dict[str, Any]) -> dict[str, Any]:
+def _quiet_view(channel: str, template_q: dict[str, Any] | None, channel_q: dict[str, Any],
+                now_t: time) -> dict[str, Any]:
+    """The window(s) that muted ``channel`` at ``now_t`` — only the active
+    ones: a template window that was not in force did not remove it
+    (readiness review RR-07). ``by`` is ``template``, ``channel`` or ``both``."""
+    causes = _quiet_causes(channel, template_q, channel_q, now_t)
+    by = "both" if len(causes) > 1 else (causes[0][1] if causes else "channel")
+    return {"channel": channel, "window": " + ".join(w for w, _ in causes) or None, "by": by}
+
+
+def _quiet_causes(channel: str, template_q: dict[str, Any] | None, channel_q: dict[str, Any] | None,
+                  now_t: time) -> list[tuple[str, str]]:
+    """(window, "template" | "channel") for each quiet window muting ``channel`` at ``now_t``."""
+    out: list[tuple[str, str]] = []
     tw = (template_q or {}).get(channel)
-    if tw:
-        return {"channel": channel, "window": tw, "by": "template"}
-    return {"channel": channel, "window": _channel_window(channel_q.get(channel)), "by": "channel"}
+    if _in_quiet_window(now_t, tw):
+        out.append((str(tw), "template"))
+    cw = _channel_window((channel_q or {}).get(channel))
+    if _in_quiet_window(now_t, cw):
+        out.append((str(cw), "channel"))
+    return out
 
 
 # ── Snooze ────────────────────────────────────────────────────────
@@ -550,16 +568,7 @@ def _strip_quiet_channels(
     (``Channel.quiet_hours``). Evaluated in the service timezone."""
     if now_t is None:
         now_t = _tz_now_time()
-    template_q = quiet_hours or {}
-    channel_q = channel_quiet or {}
-    out: list[str] = []
-    for c in channels:
-        if _in_quiet_window(now_t, template_q.get(c)):
-            continue
-        if _in_quiet_window(now_t, _channel_window(channel_q.get(c))):
-            continue
-        out.append(c)
-    return out
+    return [c for c in channels if not _quiet_causes(c, quiet_hours, channel_quiet, now_t)]
 
 
 # Track which malformed quiet windows we've already warned about so the

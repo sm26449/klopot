@@ -33,6 +33,7 @@ from collections import deque
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import lru_cache
 from typing import Any
 
 from sqlalchemy import select, update
@@ -79,6 +80,13 @@ def _tname(key: TruthyKey) -> str:
 # History rows kept in memory while the database cannot be written; past it
 # a change is only counted (the current state is always written).
 _MAX_PENDING_TRANSITIONS = 20
+
+
+@lru_cache(maxsize=2048)
+def _explain_names(condition: str, recovery: str) -> tuple[str, ...]:
+    """The variables a rule's condition and recovery read, in order — parsed
+    once per expression: the snapshot is taken at every evaluation."""
+    return tuple(dict.fromkeys([*eval_module.display_names(condition), *eval_module.display_names(recovery)]))
 
 
 @dataclass
@@ -526,6 +534,10 @@ class RuleEngine:
             ctx,
             evaluator=evaluator,
         )
+        # The values the rule read, taken now — before any await, so a
+        # message arriving during the writes below cannot change what the
+        # explanation shows (readiness review RR-03).
+        explain = self._explain_rule(rt)
         recovery_matches = result.ok and not bool(result.value)
         active_incident = False
         if rt.rule.incident_enabled and recovery_matches:
@@ -643,7 +655,8 @@ class RuleEngine:
             await self._record_eval_error(rt, None)
 
         if rt.rule.incident_enabled:
-            await self._eval_incident_rule(rt, bool(result.value), recovery_matches, ctx, now, active_incident)
+            await self._eval_incident_rule(rt, bool(result.value), recovery_matches, ctx, now, active_incident,
+                                           explain)
             return
 
         truthy = bool(result.value)
@@ -697,7 +710,7 @@ class RuleEngine:
                 rule_id=rt.rule.id,
                 inhibited_by_active=self._active_inhibitor(rt, now),
                 reoccurrence=rt.false_since_fire,
-                explain_rule=self._explain_rule(rt),
+                explain_rule=explain,
                 # Commit the intent and leave the send to the delivery worker
                 # (woken at once): a slow channel must not hold up the
                 # evaluation of every other rule (week audit 2026-11-21,
@@ -745,7 +758,7 @@ class RuleEngine:
 
     async def _eval_incident_rule(
         self, rt: _RuleRuntime, firing: bool, recovery: bool,
-        context: dict[str, Any], now: float, active: bool,
+        context: dict[str, Any], now: float, active: bool, explain: dict[str, Any] | None = None,
     ) -> None:
         if not self._is_current(rt):
             return
@@ -767,7 +780,7 @@ class RuleEngine:
                         session, rt.rule, rt.state_epoch,
                         self._build_dispatch_context(rt.rule, context),
                         self._active_inhibitor(rt, now), instance=rt.instance,
-                        explain_rule=self._explain_rule(rt),
+                        explain_rule=explain,
                     )
                     await session.commit()
                     break
@@ -789,6 +802,7 @@ class RuleEngine:
                     await incidents.recover_rule(
                         session, rt.rule, rt.state_epoch,
                         self._build_dispatch_context(rt.rule, context), instance=rt.instance,
+                        explain_rule={**explain, "phase": "recovery"} if explain else None,
                     )
                     await session.commit()
                     break
@@ -1015,23 +1029,32 @@ class RuleEngine:
         """The rule as it fired, for the alert explanation (stage C2): its
         condition and every variable it reads — also through ``var_age`` /
         ``has`` — with the value, its age and whether it was fresh, stale or
-        missing. A missing value is what makes ``var_age(...)`` infinite."""
+        missing. A missing value is what makes ``var_age(...)`` infinite.
+        An incident rule's recovery expression is recorded too, and its
+        variables read: a recovery notice is explained by it (RR-08)."""
         values: dict[str, Any] = {}
-        for name in eval_module.display_names(rt.rule.condition_expr or "")[: self.EXPLAIN_MAX_VALUES]:
+        recovery = rt.rule.recovery_expr if rt.rule.incident_enabled else None
+        names = _explain_names(rt.rule.condition_expr or "", recovery or "")
+        for name in names[: self.EXPLAIN_MAX_VALUES]:
             snap = self._cache.get(name)
             if snap is None:
                 values[name] = {"state": "missing"}
                 continue
             value = snap.value
             if isinstance(value, str) and len(value) > self.EXPLAIN_MAX_TEXT:
-                value = value[: self.EXPLAIN_MAX_TEXT] + "…"
+                value = value[: self.EXPLAIN_MAX_TEXT - 1] + "…"
             elif not isinstance(value, (str, int, float, bool, type(None))):
                 value = str(value)[: self.EXPLAIN_MAX_TEXT]
             values[name] = {"value": value, "age_sec": round(snap.age_sec()),
                             "state": "stale" if snap.is_stale() else "fresh"}
-        return {"id": rt.rule.id, "name": rt.rule.name, "instance": rt.instance,
-                "condition": rt.rule.condition_expr, "persist_n": rt.rule.persist_n,
-                "values": values}
+        out = {"id": rt.rule.id, "name": rt.rule.name, "instance": rt.instance,
+               "condition": rt.rule.condition_expr, "persist_n": rt.rule.persist_n,
+               "values": values}
+        if recovery:
+            out["recovery"] = recovery
+        if len(names) > self.EXPLAIN_MAX_VALUES:
+            out["values_omitted"] = len(names) - self.EXPLAIN_MAX_VALUES
+        return out
 
     def _build_dispatch_context(self, rule: Rule | RuleView, eval_ctx: dict[str, Any]) -> dict[str, Any]:
         """Context passed to the template renderer: the evaluation context,

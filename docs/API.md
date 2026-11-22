@@ -174,23 +174,36 @@ fires the dispatcher records its decision on the row (`notifications_log.explain
   `throttle` (`last_fired_at`, `min_repeat_min`, `free_at`; or `reserved_by`
   when a concurrent fire took the slot) ·
   `delivery_gate` (`variable`, `value`, `min`) ·
-  `quiet_hours` (`removed`: `{channel, window, by: template | channel}`) ·
+  `quiet_hours` (`removed`: `{channel, window, by: template | channel | both}` —
+  only the windows in force at that moment; with `both`, `window` names the two) ·
   `channels` (none left; `routed`) · `enabled` (template disabled).
   Each has `ok`. `decision.routed` / `decision.channels` are the channels the
   template routes to and the ones kept; `inhibited_by`, `duplicate_of` when set.
 - **`rule`** (a rule fire) — name, instance, the condition when it fired and
   `condition_now` if it changed since, `persist_n`, and every variable the
-  condition reads — also through `var_age("…")` / `has("…")` — with `value`,
-  `age_sec` and `state` (`fresh` / `stale` / `missing`). `transitions`: the
-  rule's run-state changes, five on each side of the fire.
+  condition (and, for an incident rule, its `recovery` expression) reads —
+  also through `var_age("…")` / `has("…")` — with `value`, `age_sec` and
+  `state` (`fresh` / `stale` / `missing`), as they were **when the rule was
+  evaluated**. At most 20 variables (`values_omitted` counts the rest), text
+  at most 200 characters. `phase`: `firing`, or `recovery` for a recovery
+  notice. `recorded: false` when the rule was not recorded with the row
+  (then name, condition and values are today's rule and the alert's context,
+  bounded the same way; a row with a recorded decision then carries the note
+  `rule_reconstructed`). `transitions`: the rule's run-state changes, five on
+  each side of the fire.
 - **`summary`** — `code` and `params`: `sent` / `partial` / `failed` /
   `pending` (`channels`, `failed`, `muted`: channels left out by quiet hours or
   a channel snooze), `throttled`, `snoozed`, `snoozed_channels`, `below_gate`,
   `quiet_hours`, `no_route`, `gated`, `inhibited`, `duplicate`, `disabled`,
   `unknown_type`, `suppressed`.
-- **`deliveries`**, **`attempts`** (errors redacted) and a **`timeline`** of
+- **`deliveries`**, **`attempts`** and a **`timeline`** of
   all of it (`kind`: `rule`, `fired`, `decision`, `attempt`, `escalated`,
   `acknowledged`).
+
+Every URL in an error, a transition detail or the summary's parameters is
+reduced to `scheme://host/…` — a webhook token can sit in the path — also for
+rows stored before an adapter scrubbed its errors. An `unknown_type` row
+records the rule that fired it (`explain.unknown_type`).
 
 A row from before migration 0047 has `recorded: false` and the note
 `reconstructed`: the rule, the throttle's previous sent fire and the snooze in
@@ -203,8 +216,9 @@ only — no in-memory counters, so a restart loses nothing:
 
 1. **What should have alerted** (`expected`): every rule transition to
    `firing`, matched to the notification row written with it (same rule,
-   2 s before to 60 s after; for a parametric rule also the same instance,
-   read from the row's parameter). Each row is matched to one firing at most,
+   2 s before to 60 s after; also the same instance — the one recorded with
+   the row since 1.4, whatever the rule's `for_each` is today, else the
+   parameter in the row's context). Each row is matched to one firing at most,
    so two firings and one row leave one in `missing`. `outcomes` counts the
    matched rows by delivery status or suppression reason; `missing` lists
    firings with no row. The match is by time, not by an id carried from the

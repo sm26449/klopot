@@ -63,7 +63,13 @@ export function AlertExplanation({ id, refresh = 0 }) {
     if (!id) return undefined;
     const ctrl = new AbortController();
     api.get(`/v1/log/${encodeURIComponent(id)}/trace`, null, { signal: ctrl.signal })
-      .then((data) => { if (!ctrl.signal.aborted && data && data.id === id && data.summary) setTrace(data); })
+      .then((data) => {
+        if (ctrl.signal.aborted) return;
+        // A 200 that is not a trace of this alert is an error the operator
+        // can retry, not an endless spinner (readiness review RR-12).
+        if (data && data.id === id && data.summary && Array.isArray(data.timeline)) setTrace(data);
+        else setError(new Error(t("trace.invalid")));
+      })
       .catch((e) => { if (e && e.name !== "AbortError") setError(e); });
     return () => ctrl.abort();
   }, [id, refresh, retry]);
@@ -79,10 +85,13 @@ export function AlertExplanation({ id, refresh = 0 }) {
     ${trace.recorded ? null : html`<p class="muted small">${t("trace.reconstructed")}</p>`}
 
     ${rule ? html`<h3 class="why-h">${t("trace.rule")}</h3>
+      ${rule.recorded === false && trace.recorded ? html`<p class="muted small">${t("trace.ruleReconstructed")}</p>` : null}
+      ${rule.phase === "recovery" ? html`<p class="small">${t("trace.recoveryPhase")}</p>` : null}
       <dl class="kv">
         <dt>${t("trace.ruleName")}</dt><dd><a href=${`#/rules/${rule.id}`}>${rule.name}</a>${rule.instance ? html` <span class="chip">${rule.instance}</span>` : null}</dd>
         ${rule.condition ? html`<dt>${t("trace.condition")}</dt><dd class="mono small">${rule.condition}</dd>` : null}
         ${rule.condition_now ? html`<dt>${t("trace.conditionNow")}</dt><dd class="mono small">${rule.condition_now}</dd>` : null}
+        ${rule.recovery ? html`<dt>${t("trace.recovery")}</dt><dd class="mono small">${rule.recovery}</dd>` : null}
         ${rule.persist_n ? html`<dt>${t("trace.persist")}</dt><dd>${rule.persist_n}</dd>` : null}
       </dl>
       ${values.length ? html`<table class="tbl compact trace-values">
@@ -91,7 +100,8 @@ export function AlertExplanation({ id, refresh = 0 }) {
           <td class="mono small">${name}</td><td class="mono small">${fmtValue(v.value)}</td>
           <td>${v.age_sec !== undefined && v.age_sec !== null ? fmtSeconds(v.age_sec) : "—"}</td>
           <td>${v.state ? html`<span class=${`badge plain ${v.state === "fresh" ? "ok" : "warning"}`}>${t(`trace.valueState.${v.state}`)}</span>` : "—"}</td>
-        </tr>`)}</tbody></table>` : null}` : null}
+        </tr>`)}</tbody></table>` : null}
+      ${rule.values_omitted ? html`<p class="muted small">${t("trace.valuesOmitted", { n: rule.values_omitted })}</p>` : null}` : null}
 
     ${trace.decision ? html`<h3 class="why-h">${t("trace.decision")}</h3>
       <p class="small">${t("trace.routedKept", { routed: list(trace.decision.routed), kept: list(trace.decision.channels) })}</p>

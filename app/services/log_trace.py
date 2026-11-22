@@ -41,11 +41,37 @@ from ..schemas.log import (
     TraceSummary,
     TraceTransition,
 )
-from ..utils.redact import redact_url
+from ..utils.redact import collapse_urls
 
 # Run-state changes shown on each side of the fire.
 TRANSITIONS_EACH_SIDE = 5
 ATTEMPTS_MAX = 100
+# The same bounds as the recorded snapshot (engine.EXPLAIN_MAX_*), for the
+# values rebuilt from an alert's context.
+VALUES_MAX = 20
+TEXT_MAX = 200
+
+
+def _safe(x: Any) -> Any:
+    """Error text, details and the summary's parameters as the trace returns
+    them: every URL reduced to scheme://host (a webhook token sits in the
+    path), recursively — old rows were stored before some adapters scrubbed
+    their errors (readiness review RR-04)."""
+    if isinstance(x, str):
+        return collapse_urls(x)
+    if isinstance(x, dict):
+        return {k: _safe(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_safe(v) for v in x]
+    return x
+
+
+def _bounded(value: Any) -> Any:
+    if isinstance(value, str) and len(value) > TEXT_MAX:
+        return value[: TEXT_MAX - 1] + "…"
+    if not isinstance(value, (str, int, float, bool, type(None))):
+        return str(value)[:TEXT_MAX]
+    return value
 
 
 def _v(x: object) -> str | None:
@@ -66,7 +92,7 @@ async def delivery_reads(session: AsyncSession, notif_id: str) -> list[DeliveryR
             "id": d.id, "channel": d.channel, "purpose": d.purpose, "state": d.state,
             "attempts": d.attempts, "max_attempts": MAX_ATTEMPTS,
             "next_attempt_at": d.next_attempt_at, "lease_until": d.lease_until,
-            "last_error": redact_url(d.last_error),
+            "last_error": collapse_urls(d.last_error),
             "created_at": d.created_at, "updated_at": d.updated_at,
         })
         for d in rows
@@ -86,14 +112,17 @@ async def build_trace(session: AsyncSession, row: NotificationLog) -> LogTrace:
             duplicate_of=explain.get("duplicate_of"))
 
     rule = await _rule(session, row, explain.get("rule"))
+    if recorded and rule is not None and not rule.recorded:
+        notes.append("rule_reconstructed")
     steps = list(decision.steps) if decision else await _reconstructed_steps(session, row)
     summary = _summary(row, steps, decision)
+    summary.params = _safe(summary.params)
 
     deliveries = await delivery_reads(session, row.id)
     attempts = [
         TraceAttempt(at=a.started_at, channel=a.channel, attempt_no=a.attempt_no, outcome=a.outcome,
                      duration_ms=a.duration_ms, http_status=a.http_status,
-                     error=redact_url(a.error) if a.error else None)
+                     error=collapse_urls(a.error) if a.error else None)
         for a in (await session.execute(
             select(DeliveryAttempt).where(DeliveryAttempt.notification_id == row.id)
             .order_by(DeliveryAttempt.started_at, DeliveryAttempt.id).limit(ATTEMPTS_MAX))).scalars()
@@ -115,14 +144,19 @@ async def _rule(session: AsyncSession, row: NotificationLog, seen: dict[str, Any
     instance = str((seen or {}).get("instance") or "")
     if seen:
         out = TraceRule(id=row.rule_id, name=seen.get("name") or (current.name if current else f"#{row.rule_id}"),
-                        instance=instance, condition=seen.get("condition"),
-                        persist_n=seen.get("persist_n"), values=seen.get("values") or {})
+                        instance=instance, condition=seen.get("condition"), recovery=seen.get("recovery"),
+                        phase=seen.get("phase") or "firing",
+                        persist_n=seen.get("persist_n"), values=seen.get("values") or {},
+                        values_omitted=int(seen.get("values_omitted") or 0))
     else:
-        # Before 0047: the context the alert was rendered with is what is known.
-        out = TraceRule(id=row.rule_id, name=current.name if current else f"#{row.rule_id}",
+        # Not recorded: the context the alert was rendered with is what is
+        # known — bounded like a recorded snapshot (RR-08).
+        context = [(k, v) for k, v in (row.vars_payload or {}).items() if not k.startswith("_")]
+        out = TraceRule(id=row.rule_id, name=current.name if current else f"#{row.rule_id}", recorded=False,
+                        phase="recovery" if row.incident_event == "resolved" else "firing",
                         persist_n=current.persist_n if current else None,
-                        values={k: {"value": v} for k, v in (row.vars_payload or {}).items()
-                                if not k.startswith("_")})
+                        values={k: {"value": _bounded(v)} for k, v in context[:VALUES_MAX]},
+                        values_omitted=max(0, len(context) - VALUES_MAX))
     if current is not None and current.condition_expr != out.condition:
         out.condition_now = current.condition_expr
     out.transitions = await _transitions(session, row, instance if seen else None)
@@ -141,7 +175,7 @@ async def _transitions(session: AsyncSession, row: NotificationLog, instance: st
     after = (await session.execute(
         select(*cols).where(same, RuleTransition.at > row.fired_at)
         .order_by(RuleTransition.at, RuleTransition.id).limit(TRANSITIONS_EACH_SIDE))).all()
-    return [TraceTransition(at=at, from_state=f, to_state=t, detail=d, instance=i or "")
+    return [TraceTransition(at=at, from_state=f, to_state=t, detail=_safe(d), instance=i or "")
             for at, f, t, d, i in [*reversed(before), *after]]
 
 

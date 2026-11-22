@@ -65,3 +65,39 @@ test("the panel shows the summary, the missing value and the timeline", async ()
   assert.ok(root.querySelector('a[href="#/log?id=ntf_1"]'));
   unmount(root);
 });
+
+const serve = (body) => {
+  globalThis.fetch = async () => ({ ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => body });
+  window.fetch = globalThis.fetch;
+};
+
+test("an answer that is not a trace shows an error with retry, not an endless spinner (RR-12)", async () => {
+  setLang("en");
+  serve({ id: "ntf_1", recorded: true });
+  const root = mount(html`<${AlertExplanation} id="ntf_1" />`);
+  await flush(50);
+  assert.doesNotMatch(root.textContent, /Loading/);
+  assert.match(root.textContent, /could not be loaded/);
+  assert.ok([...root.querySelectorAll("button")].some((b) => /retry/i.test(b.textContent)));
+  unmount(root);
+});
+
+test("a recovery notice, a rule rebuilt from today's data and omitted values are said so (RR-08)", async () => {
+  setLang("en");
+  serve({ ...TRACE, rule: { ...TRACE.rule, recorded: false, phase: "recovery", recovery: "x < 75", values_omitted: 3 } });
+  const root = mount(html`<${AlertExplanation} id="ntf_1" />`);
+  await flush(50);
+  const text = root.textContent;
+  assert.match(text, /was not recorded with this alert/);
+  assert.match(text, /recovery notice/);
+  assert.match(text, /Recovery condition/);
+  assert.match(text, /x < 75/);
+  assert.match(text, /3 more variables/);
+  unmount(root);
+});
+
+test("both quiet windows are named when both muted the channel (RR-07)", () => {
+  setLang("en");
+  assert.match(stepText({ gate: "quiet_hours", ok: false, removed: [{ channel: "tg", window: "22-07 + 23-06", by: "both" }] }),
+    /tg \(22-07 \+ 23-06, template \+ channel\)/);
+});

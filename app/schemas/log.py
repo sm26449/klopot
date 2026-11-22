@@ -124,13 +124,22 @@ class TraceRule(BaseModel):
     id: int
     name: str
     instance: str = ""
+    # False: not recorded with the alert — name, condition and values come
+    # from today's rule and the alert's context (before 0047, or a row whose
+    # decision was recorded without the rule).
+    recorded: bool = True
+    # "firing", or "recovery" for a recovery notice (its expression is
+    # ``recovery`` when the rule has one).
+    phase: str = "firing"
     # The condition when it fired (recorded), and now — when it changed since.
     condition: str | None = None
     condition_now: str | None = None
+    recovery: str | None = None
     persist_n: int | None = None
-    # name → {"value", "age_sec", "state": fresh | stale | missing}; empty
-    # for a row recorded before 0047.
+    # name → {"value", "age_sec", "state": fresh | stale | missing}; at most
+    # 20, text at most 200 characters; ``values_omitted`` counts the rest.
     values: dict[str, Any] = Field(default_factory=dict)
+    values_omitted: int = 0
     transitions: list[TraceTransition] = Field(default_factory=list)
 
 

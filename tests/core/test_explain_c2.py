@@ -135,3 +135,53 @@ async def test_a_rule_fire_records_the_values_it_read(db_session, make_template,
     assert view["values"]["infra.backup.ok"]["value"] is True
     r = await _fire(db_session, t, rule_id=rule.id, explain_rule=view)
     assert (await _explain(db_session, r.id))["rule"]["values"]["infra.backup.ok"]["value"] is True
+
+
+async def test_quiet_hours_name_the_window_in_force(db_session, routed, make_channel):
+    """Readiness review RR-07: an inactive template window was named while
+    the channel's own window muted it."""
+    from datetime import time
+    from unittest.mock import patch
+
+    from sqlalchemy import select
+
+    from app.db.models import Channel
+
+    routed.quiet_hours = {"tg": "01-02"}                      # not in force at 12:00
+    tg = (await db_session.execute(select(Channel).where(Channel.name == "tg"))).scalar_one()
+    tg.quiet_hours = {"window": "00:00-23:59"}
+    await db_session.commit()
+    with patch("app.core.gating._tz_now_time", return_value=time(12, 0)):
+        r = await _fire(db_session, routed)
+    [step] = (await _explain(db_session, r.id))["steps"]
+    assert step["removed"] == [{"channel": "tg", "window": "00:00-23:59", "by": "channel"}]
+
+    routed.quiet_hours = {"tg": "11-13"}                      # both in force
+    await db_session.commit()
+    with patch("app.core.gating._tz_now_time", return_value=time(12, 0)):
+        # Another context: the same one would be coalesced into the first row.
+        r = await fire(FireEnvelope(type=routed.type, context={"n": 2}, background_only=True), db_session)
+    await db_session.commit()
+    [step] = (await _explain(db_session, r.id))["steps"]
+    assert step["removed"] == [{"channel": "tg", "window": "11-13 + 00:00-23:59", "by": "both"}]
+
+
+async def test_an_unknown_type_row_records_what_was_known(db_session, make_rule):
+    """Readiness review RR-08: the row was written without an explanation."""
+    view = {"id": 1, "name": "r", "instance": "", "condition": "x > 1", "persist_n": 1, "values": {}}
+    r = await fire(FireEnvelope(type="no_such_type", context={}, explain_rule=view), db_session)
+    await db_session.commit()
+    e = await _explain(db_session, r.id)
+    assert e["unknown_type"] is True and e["rule"] == view
+
+
+async def test_long_text_and_many_values_stay_within_the_bounds(db_session, make_rule):
+    from app.core.engine import RuleEngine, _RuleRuntime
+
+    names = [f"v{i}" for i in range(25)]
+    rule = make_rule(name="wide", condition_expr=" OR ".join(f"{n} == 'a'" for n in names))
+    for n in names:
+        await get_state_cache().set(n, "x" * 400, source_topic=None, source_kind="mqtt")
+    view = RuleEngine()._explain_rule(_RuleRuntime(rule=rule))
+    assert len(view["values"]) == 20 and view["values_omitted"] == 5
+    assert all(len(v["value"]) == 200 for v in view["values"].values())

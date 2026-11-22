@@ -760,6 +760,11 @@ async def _result_for_unknown_type(
         delivery_status=DeliveryStatus.suppressed,
         source=envelope.source,
         is_test=envelope.test,
+        # What was known when it was refused (readiness review RR-08): no
+        # template, so no route and no gate — but the rule that fired it.
+        explain=_json_safe({"v": 1, "unknown_type": True,
+                            **({"rule": envelope.explain_rule} if envelope.explain_rule else {}),
+                            **({"test": True} if envelope.test else {})}),
         fired_at=utc_now(),  # explicit UTC, not server-local (0005)
     )
     session.add(row)

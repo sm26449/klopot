@@ -4230,12 +4230,29 @@ export interface components {
             name: string;
             /** Persist N */
             persist_n?: number | null;
+            /**
+             * Phase
+             * @default firing
+             */
+            phase: string;
+            /**
+             * Recorded
+             * @default true
+             */
+            recorded: boolean;
+            /** Recovery */
+            recovery?: string | null;
             /** Transitions */
             transitions?: components["schemas"]["TraceTransition"][];
             /** Values */
             values?: {
                 [key: string]: unknown;
             };
+            /**
+             * Values Omitted
+             * @default 0
+             */
+            values_omitted: number;
         };
         /**
          * TraceSummary

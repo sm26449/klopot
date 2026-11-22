@@ -216,6 +216,7 @@ async def _announced(session: AsyncSession, incident: Incident) -> bool:
 
 async def resolve(
     session: AsyncSession, incident: Incident, context: dict[str, Any], *, reason: str,
+    explain_rule: dict[str, Any] | None = None,
 ) -> bool:
     """Close the episode. On recovery the ``resolved_template_type`` notice
     goes out only if the episode was announced: a recovery of a failure
@@ -237,17 +238,18 @@ async def resolve(
             context=_context(incident, context, "resolved"),
             source="engine-recovery" if incident.source_kind == "rule" else incident.source_kind,
             rule_id=incident.rule_id, incident_id=incident.id, incident_event="resolved",
-            background_only=True,
+            background_only=True, explain_rule=explain_rule,
         ), session)
     return True
 
 
 async def recover_rule(
     session: AsyncSession, rule: Any, epoch: int, context: dict[str, Any], instance: str = "",
+    explain_rule: dict[str, Any] | None = None,
 ) -> bool:
     if await _current_rule(session, rule, epoch) is None:
         return False
     incident = await active_incident(session, rule.id, instance)
     if incident is None:
         return False
-    return await resolve(session, incident, context, reason="recovered")
+    return await resolve(session, incident, context, reason="recovered", explain_rule=explain_rule)

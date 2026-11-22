@@ -273,7 +273,11 @@ the top of the Log drawer: **In short** — one sentence from the summary code
 when changed) and a table of the values it read with age and fresh / stale /
 missing, the decision (routed and kept channels, each gate's step,
 `trace.step.<gate>`), the timeline, and a link `#/log?id=<id>` to share. A row
-recorded before 1.4 says it was reconstructed. Params are formatted in
+recorded before 1.4 says it was reconstructed; a rule rebuilt from today's
+data (`rule.recorded: false`), a recovery notice (`phase`, the recovery
+condition) and variables beyond the 20 recorded (`values_omitted`) are said
+so. A 200 answer that is not a trace of this id is shown as an error with
+retry, never as an endless spinner. Params are formatted in
 `summaryText` / `stepText` (times, lists, removed channels) so the catalogs
 hold plain `{placeholders}`.
 

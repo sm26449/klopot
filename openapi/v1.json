@@ -7222,6 +7222,27 @@
             ],
             "title": "Persist N"
           },
+          "phase": {
+            "default": "firing",
+            "title": "Phase",
+            "type": "string"
+          },
+          "recorded": {
+            "default": true,
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "recovery": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery"
+          },
           "transitions": {
             "items": {
               "$ref": "#/components/schemas/TraceTransition"
@@ -7233,6 +7254,11 @@
             "additionalProperties": true,
             "title": "Values",
             "type": "object"
+          },
+          "values_omitted": {
+            "default": 0,
+            "title": "Values Omitted",
+            "type": "integer"
           }
         },
         "required": [

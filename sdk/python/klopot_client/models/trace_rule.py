@@ -33,8 +33,12 @@ class TraceRule:
             condition_now (None | str | Unset):
             instance (str | Unset):  Default: ''.
             persist_n (int | None | Unset):
+            phase (str | Unset):  Default: 'firing'.
+            recorded (bool | Unset):  Default: True.
+            recovery (None | str | Unset):
             transitions (list[TraceTransition] | Unset):
             values (TraceRuleValues | Unset):
+            values_omitted (int | Unset):  Default: 0.
      """
 
     id: int
@@ -43,8 +47,12 @@ class TraceRule:
     condition_now: None | str | Unset = UNSET
     instance: str | Unset = ''
     persist_n: int | None | Unset = UNSET
+    phase: str | Unset = 'firing'
+    recorded: bool | Unset = True
+    recovery: None | str | Unset = UNSET
     transitions: list[TraceTransition] | Unset = UNSET
     values: TraceRuleValues | Unset = UNSET
+    values_omitted: int | Unset = 0
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
 
@@ -78,6 +86,16 @@ class TraceRule:
         else:
             persist_n = self.persist_n
 
+        phase = self.phase
+
+        recorded = self.recorded
+
+        recovery: None | str | Unset
+        if isinstance(self.recovery, Unset):
+            recovery = UNSET
+        else:
+            recovery = self.recovery
+
         transitions: list[dict[str, Any]] | Unset = UNSET
         if not isinstance(self.transitions, Unset):
             transitions = []
@@ -90,6 +108,8 @@ class TraceRule:
         values: dict[str, Any] | Unset = UNSET
         if not isinstance(self.values, Unset):
             values = self.values.to_dict()
+
+        values_omitted = self.values_omitted
 
 
         field_dict: dict[str, Any] = {}
@@ -106,10 +126,18 @@ class TraceRule:
             field_dict["instance"] = instance
         if persist_n is not UNSET:
             field_dict["persist_n"] = persist_n
+        if phase is not UNSET:
+            field_dict["phase"] = phase
+        if recorded is not UNSET:
+            field_dict["recorded"] = recorded
+        if recovery is not UNSET:
+            field_dict["recovery"] = recovery
         if transitions is not UNSET:
             field_dict["transitions"] = transitions
         if values is not UNSET:
             field_dict["values"] = values
+        if values_omitted is not UNSET:
+            field_dict["values_omitted"] = values_omitted
 
         return field_dict
 
@@ -156,6 +184,20 @@ class TraceRule:
         persist_n = _parse_persist_n(d.pop("persist_n", UNSET))
 
 
+        phase = d.pop("phase", UNSET)
+
+        recorded = d.pop("recorded", UNSET)
+
+        def _parse_recovery(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        recovery = _parse_recovery(d.pop("recovery", UNSET))
+
+
         _transitions = d.pop("transitions", UNSET)
         transitions: list[TraceTransition] | Unset = UNSET
         if _transitions is not UNSET:
@@ -178,6 +220,8 @@ class TraceRule:
 
 
 
+        values_omitted = d.pop("values_omitted", UNSET)
+
         trace_rule = cls(
             id=id,
             name=name,
@@ -185,8 +229,12 @@ class TraceRule:
             condition_now=condition_now,
             instance=instance,
             persist_n=persist_n,
+            phase=phase,
+            recorded=recorded,
+            recovery=recovery,
             transitions=transitions,
             values=values,
+            values_omitted=values_omitted,
         )
 
 
