@@ -23,7 +23,7 @@ from __future__ import annotations
 import logging
 import math
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
@@ -107,6 +107,22 @@ class VariableResolver:
             name for name, old_m in old.items()
             if new.get(name) != old_m
         }
+        # Only the staleness window of a direct value changed: the value and
+        # the time it arrived are still true — keep them, under the new
+        # window. Clearing it blanked a retained MQTT value until its next
+        # publish (the broker does not resend it to a subscription that did
+        # not change): a day-long false "missing" for a daily heartbeat,
+        # 2026-11-21 (Codex review 2026-11-22, CW-08). A derived value
+        # (aggregate / computed) is still rebuilt: its deadline comes from
+        # its evidence.
+        restaled = {
+            name for name in invalidated
+            if name in new and new[name].source not in ("aggregate", "computed")
+            and replace(new[name], stale_after_sec=None) == replace(old[name], stale_after_sec=None)
+        }
+        for name in restaled:
+            self._cache.restale(name, new[name].stale_after_sec)
+        invalidated -= restaled
         if invalidated:
             self._cache.clear(only=invalidated)
 

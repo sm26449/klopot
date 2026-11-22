@@ -559,3 +559,50 @@ async def test_schedule_does_not_fire_outside_window(resolver, cache):
     # 10:00 → 10:30, the 22:00 cron did not fire.
     await resolver.evaluate_schedules(datetime(2026, 1, 1, 10, 30, 0))
     assert cache.get("daily") is None
+
+
+# ── Codex review 2026-11-22 CW-08 (W-06): a new staleness window only ──
+
+
+async def test_a_new_staleness_window_keeps_the_value_and_its_age(resolver, cache):
+    """Raising infra.backup.ok's stale_after_sec on 2026-11-21 blanked its
+    retained value; the broker did not resend it (same subscription), so the
+    backup rule fired a false alert until the next daily publish."""
+    def mapping(stale: int | None, **kw) -> VarMapping:
+        base = {"name": "backup.ok", "source": "mqtt", "value_type": "bool",
+                "topic": "infra/backup", "json_path": "ok", "stale_after_sec": stale}
+        return VarMapping(**{**base, **kw})
+
+    resolver.replace_mappings([mapping(300)])
+    await resolver.handle_inbound("infra/backup", {"ok": True}, "mqtt")
+    before = cache.get("backup.ok")
+    assert before is not None and before.value is True
+
+    invalidated = resolver.replace_mappings([mapping(172800)])
+    after = cache.get("backup.ok")
+    assert "backup.ok" not in invalidated
+    assert after is not None and after.value is True
+    assert (after.ts, after.wall_ts, after.stale_after_sec) == (before.ts, before.wall_ts, 172800)
+
+    # A real rebind still drops it: another json_path, type or input.
+    for changed in (mapping(172800, json_path="healthy"), mapping(172800, value_type="string"),
+                    mapping(172800, input_id=9)):
+        resolver.replace_mappings([mapping(172800)])
+        await resolver.handle_inbound("infra/backup", {"ok": True}, "mqtt")
+        assert "backup.ok" in resolver.replace_mappings([changed]), changed
+        assert cache.get("backup.ok") is None
+
+
+async def test_an_already_stale_value_is_judged_by_the_new_window(resolver, cache):
+    """The value keeps the time it arrived: a longer window may make it fresh
+    again — the evidence is that old — but never younger than it is."""
+    resolver.replace_mappings([VarMapping(name="hb", source="mqtt", value_type="number",
+                                          topic="hb", stale_after_sec=1)])
+    await resolver.handle_inbound("hb", "1", "mqtt")
+    snap = cache.get("hb")
+    assert snap is not None
+    assert snap.is_stale(now=snap.ts + 5)
+    resolver.replace_mappings([VarMapping(name="hb", source="mqtt", value_type="number",
+                                          topic="hb", stale_after_sec=60)])
+    again = cache.get("hb")
+    assert again is not None and not again.is_stale(now=snap.ts + 5) and again.is_stale(now=snap.ts + 61)

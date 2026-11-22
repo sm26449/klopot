@@ -94,6 +94,13 @@ adheres to [Semantic Versioning](https://semver.org/).
   engine's bookkeeping writes (`last_evaluated_at`, `last_fired_at`, the
   eval-error counters, `fire_count_lifetime`) bumped it, so in production
   every rule looked edited within the last minute.
+- **Changing only a variable's `stale_after_sec` keeps its value.** The
+  edit dropped the cached value like a rebind, and a retained MQTT value is
+  not resent to an unchanged subscription: on 2026-11-21 raising the backup
+  heartbeat's window blanked it until the next daily publish, and the backup
+  rule (`var_age(...) > 93600`) sent a false alert. The value now keeps the
+  time it arrived, under the new window; a real rebind (topic, `json_path`,
+  type, input) still drops it.
 - **Short input outages are recorded.** An MQTT or HTTP-poll input now
   reports a lost or restored link the moment it happens; before, the input
   manager sampled health every 15 s, so a broker drop that reconnected

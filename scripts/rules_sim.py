@@ -40,7 +40,8 @@ api = httpx.Client(base_url=URL, headers={"X-API-Key": KEY}, timeout=20)
 
 # ── Building blocks ────────────────────────────────────────────────
 
-Pub = tuple[str, Any, float]          # topic, payload, seconds to wait after it
+# topic, payload, seconds to wait after it[, retain]
+Pub = tuple[Any, ...]
 
 
 @dataclass
@@ -138,6 +139,20 @@ def silent(name: str, status: str | None = None) -> Callable[[Sim], None]:
 
 def _throttled_rows(s: Sim, name: str) -> int:
     return sum(1 for e in s.log(name) if e.get("suppressed_reason") == "throttled")
+
+
+def _stale_edit(s: Sim) -> None:
+    """Raise the heartbeat's stale_after_sec, as on 2026-11-21 (W-06)."""
+    before = api.get("/v1/variables/sim.hb").json()
+    expect(before["value_state"] == "fresh", f"sim.hb before the edit: {before['value_state']}")
+    r = api.patch("/v1/variables/sim.hb", json={"config": {**before["config"], "stale_after_sec": 172800}})
+    expect(r.status_code == 200, f"PATCH sim.hb: {r.status_code} {r.text[:200]}")
+    time.sleep(1)
+    after = api.get("/v1/variables/sim.hb").json()
+    expect(after["value_state"] == "fresh" and after["last_value"] is True,
+           f"sim.hb after the edit: {after['value_state']} {after['last_value']!r} (value dropped)")
+    expect(after["last_value_at"] == before["last_value_at"],
+           f"sim.hb arrived at {before['last_value_at']}, now says {after['last_value_at']}")
 
 
 def both(*checks: Callable[[Sim], None]) -> Callable[[Sim], None]:
@@ -404,6 +419,15 @@ SCENARIOS: list[Scenario] = [
                     "message_template": "sim", "min_repeat_min": 10}],
     ),
     Scenario(
+        "stale_edit",
+        "a retained heartbeat keeps its value when only its stale_after_sec is edited; no false alert (W-06, CW-08)",
+        [mvar("sim.hb", "sim/hb", type_="boolean", stale=600, json_path="ok")],
+        [rule("sim_stale_edit", 'var_age("sim.hb") > 3600 OR NOT sim.hb')],
+        [Phase([("sim/hb", {"ok": True}, 0, True)], silent("sim_stale_edit", "ok")),
+         Phase([], both(_stale_edit, lambda s: s.mark("sim_stale_edit"))),
+         Phase([], silent("sim_stale_edit", "ok"))],
+    ),
+    Scenario(
         "auto_disable", "a rule that keeps failing is auto-disabled (threshold 5 in this stack) and announced",
         [mvar("sim.ad", "sim/ad")],
         [rule("sim_auto_disable", "sim.ad / 0 > 1")],
@@ -455,9 +479,9 @@ def config(scenarios: list[Scenario]) -> dict[str, Any]:
 
 
 def publish_all(client: mqtt.Client, pubs: list[Pub]) -> None:
-    for topic, payload, wait in pubs:
+    for topic, payload, wait, *retain in pubs:
         body = payload if isinstance(payload, str) else json.dumps(payload)
-        client.publish(topic, body, qos=1).wait_for_publish(5)
+        client.publish(topic, body, qos=1, retain=bool(retain and retain[0])).wait_for_publish(5)
         if wait:
             time.sleep(wait)
 

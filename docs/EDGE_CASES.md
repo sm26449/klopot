@@ -26,6 +26,14 @@ does not fire. Nothing is written to `notifications_log`.
 A rule that wants to reason about age explicitly uses `var_age("name")`,
 which reads the cache directly (`inf` when there is no value).
 
+**Editing a variable.** A change to its binding — source, topic,
+`json_path`, type, input — drops the cached value: it waits for the next
+message from the new binding. A change of `stale_after_sec` alone keeps the
+value and the time it arrived, judged by the new window (since 1.4): a
+retained MQTT value is not resent to an unchanged subscription, so dropping
+it left a daily heartbeat "missing" for up to a day (production 2026-11-21).
+An aggregate or computed variable is still rebuilt.
+
 This prevents the classic "the sensor died, but alertd kept firing
 `temperature_high` because the last value it ever sent was 41 °C"
 failure mode.
