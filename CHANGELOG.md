@@ -34,6 +34,19 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Why an alert was sent, or not — on one page.** When an alert fires,
+  the dispatcher now records its decision (`notifications_log.explain`,
+  migration 0047): each gate with what it saw — the snooze that held it, the
+  repeat limit's last fire and when it frees, the delivery gate's value, the
+  channels quiet hours or a channel snooze left out (also when others were
+  kept: before, such an alert just showed "sent") — and, for a rule, its
+  condition and every variable it read, with value, age and fresh / stale /
+  missing. `GET /v1/log/{id}/trace` (scope `read`) adds the rule's run-state
+  changes around the fire, deliveries, attempts and a timeline, with a
+  one-line summary; the Log drawer shows it under **In short**, and
+  `#/log?id=<id>` links to one alert. Older rows are reconstructed from
+  today's data and marked so. Stage C2 of the production week audit.
+
 - **One active instance per database.** The first process takes the MySQL
   named lock `klopot:active:<database>` and runs the background work; any
   other process on the same database is a standby — API and admin UI only,

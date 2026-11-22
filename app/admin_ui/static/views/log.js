@@ -14,6 +14,7 @@ import { responseMatchesSelection } from "../lib/select_guard.js";
 import { t } from "../lib/i18n.js";
 import { sevLabel, reasonLabel } from "../lib/labels.js";
 import { AttemptList } from "./activity.js";
+import { AlertExplanation } from "./log_trace.js";
 
 const LIMIT = 50;
 const SEVERITIES = ["info", "warning", "critical"];
@@ -289,6 +290,7 @@ function WhyFiredDrawer({ row, onClose, onChanged }) {
         <${StatusBadge} r=${r} />
       </div>
       ${r.message ? html`<p class="why-msg">${r.message}</p>` : null}
+      <${AlertExplanation} id=${row.id} refresh=${retry} />
 
       <dl class="kv">
         ${r.incident_id ? html`<dt>${t("incidents.singular")}</dt><dd><a href=${`#/incidents/${encodeURIComponent(r.incident_id)}`}>${r.incident_id}</a> · ${t(r.incident_event === "resolved" ? "incidents.eventResolved" : "incidents.eventFiring")}</dd>` : null}

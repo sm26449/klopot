@@ -61,7 +61,7 @@ before touching `app/admin_ui/static/`.
 | Route | View | Purpose | Main API |
 |-------|------|---------|----------|
 | `#/dashboard` | `dashboard.js` | Health, inventory counts, recent alerts, links into filtered lists | `/v1/health` (polled by the shell, `lib/api.js`), `/v1/log/stats`, list totals |
-| `#/log` | `log.js` | Notification history, detail drawer, ack, live tail | `/v1/log`, `/v1/stream/notifications` |
+| `#/log` | `log.js`, `log_trace.js` | Notification history, detail drawer with the alert explanation, ack, live tail; `#/log?id=<id>` opens one alert | `/v1/log`, `/v1/log/{id}/trace`, `/v1/stream/notifications` |
 | `#/incidents` | `incidents.js` | Active / resolved episodes — from rules, `/v1/fire` idempotency keys and Alertmanager (the drawer shows the source instead of a rule link); ack, resolve | `/v1/incidents` |
 | `#/snooze` | `snooze.js` | Mutes and maintenance windows | `/v1/snooze` |
 | `#/templates` | `templates.js` | Templates grouped by category; editor with icon palette, live preview, routing, test fire | `/v1/templates`, `/v1/templates/{type}/channels` |
@@ -263,6 +263,19 @@ Templates, Rules and Variables have an **Actions** menu (`lib/transfer.js`):
   channel editor (`ChannelActivity`, last 5, refreshed after a test);
   `InputPayloads` shows the last requests an inbound input received. Bodies
   render only when the server sent them (it strips them for read-only keys).
+
+### Alert explanation (Log drawer, since 1.4)
+
+`views/log_trace.js` (`AlertExplanation`) renders `GET /v1/log/{id}/trace` at
+the top of the Log drawer: **In short** — one sentence from the summary code
+(`trace.summary.<code>`, a newer server's unknown code falls back to
+`trace.summary.other`), the rule with the condition when it fired (and now,
+when changed) and a table of the values it read with age and fresh / stale /
+missing, the decision (routed and kept channels, each gate's step,
+`trace.step.<gate>`), the timeline, and a link `#/log?id=<id>` to share. A row
+recorded before 1.4 says it was reconstructed. Params are formatted in
+`summaryText` / `stepText` (times, lists, removed channels) so the catalogs
+hold plain `{placeholders}`.
 
 ### Packs page
 

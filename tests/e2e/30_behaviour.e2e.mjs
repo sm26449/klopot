@@ -229,6 +229,10 @@ test("log drawer: the delivery timeline of an alert", async () => {
   await drawer.waitFor();
   await drawer.getByRole("heading", { name: /attempts to the providers/i }).waitFor();
   await until(() => drawer.locator(".attempts > li, .attempts + p, p.muted").count());
+  // The alert explanation (stage C2): "in short", the decision, a timeline.
+  await drawer.getByRole("heading", { name: /in short/i }).waitFor();
+  await drawer.locator(".trace-summary").waitFor();
+  assert.ok(await drawer.locator(".trace-timeline > li").count() >= 2, "explanation timeline");
   assert.deepEqual(await axe(page, ".drawer"), [], "log drawer axe");
   await page.keyboard.press("Escape");
 });
