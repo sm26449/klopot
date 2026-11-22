@@ -121,3 +121,12 @@ def get_instance_lock() -> InstanceLock:
     if _lock is None:
         _lock = InstanceLock()
     return _lock
+
+
+def standby_detail() -> str | None:
+    """Why this process is a standby, or None when it is active — or has not
+    tried the lock at all (a test app, a script without the lifespan)."""
+    lock = _lock
+    if lock is None or lock.held or lock.detail is None:
+        return None
+    return lock.detail

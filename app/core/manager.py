@@ -200,6 +200,15 @@ class InputManager:
         Idempotent. Adapters whose config didn't change keep their
         connections. Serialized so concurrent reloads can't install a stale
         snapshot (audit R03); each acquires the latest committed DB state."""
+        from .instance_lock import standby_detail
+
+        if standby_detail() is not None:
+            # A standby runs no input: loading would start adapters (polling,
+            # subscribing) on a process that must not run them. It loads the
+            # latest configuration when it becomes active (Codex review
+            # 2026-11-22, CW-01; the API refuses such changes on a standby).
+            logger.info("standby: input reload skipped")
+            return
         async with self._reload_lock:
             async for s in get_session():
                 await self._load(s, reload=True)

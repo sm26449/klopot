@@ -124,7 +124,10 @@ out of a proxy's routing (taking `/v1/fire` and the UI with it). The Kurier
 watchdog reports it ([OPERATIONS](OPERATIONS.md#kurier-watchdog)). A **standby** — another instance
 holds the database's instance lock ([DEPLOY](DEPLOY.md), since 1.4) — reports
 `instance: down` (`code: instance_standby`) and readiness 503: it evaluates no
-rule and sends nothing in the background. Use `/v1/version` for a cheap liveness
+rule and sends nothing in the background. A change to inputs, variables or
+rules, a config import, a pack install or an incident's manual resolve sent to
+a standby answers **503** with `detail.code = "instance_standby"`: send it to
+the active instance. Use `/v1/version` for a cheap liveness
 probe that never touches MySQL/MQTT.
 
 ```json

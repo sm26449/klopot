@@ -37,7 +37,9 @@ process takes the MySQL named lock `klopot:active:<database>` (`GET_LOCK`) on
 a dedicated connection and is the **active** instance. Any other process on
 the same database — `--scale alertd=2`, a second container started by hand,
 a restored copy pointed at production — is a **standby**: it serves the API
-and the admin UI but starts no background component (rule engine, delivery
+and the admin UI — but refuses configuration changes that the active
+instance would have to reload (inputs, variables, rules, import, packs; 503
+`instance_standby`) — and starts no background component (rule engine, delivery
 worker, scheduler, inputs, Telegram actions, escalation, digest, retention,
 Kurier watchdog), and `/v1/health/ready` answers 503 with
 `instance: down — standby: another instance holds …`. The lock belongs to the

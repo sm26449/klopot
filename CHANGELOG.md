@@ -41,7 +41,10 @@ adheres to [Semantic Versioning](https://semver.org/).
   active one goes away. An active instance that loses the lock stands down.
   Telegram actions, escalation, digest, retention, provider lifecycle and the
   Kurier watchdog now start under the supervisor too, on the active instance
-  only (ADR-0007).
+  only (ADR-0007). A standby refuses changes the active instance would
+  have to reload — inputs, variables, rules, config import, packs, an
+  incident's manual resolve — with 503 `instance_standby`, and never starts
+  an input.
 
 - **A supervisor for the essential components** (`app/core/supervisor.py`):
   the input manager, rule engine, scheduler and delivery worker are started

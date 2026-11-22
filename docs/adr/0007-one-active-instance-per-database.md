@@ -29,7 +29,13 @@ already decides when components start, so it is the natural gate.
    Per-process work (activity writer, breaker publisher) runs everywhere.
 3. Without the lock an instance is a **standby**: API and admin UI only;
    health `instance: down` (`instance_standby`, the holder's connection id),
-   readiness 503. The supervisor retries the lock every 15 s and starts the
+   readiness 503. It refuses changes that the active instance would have to
+   reload into memory — inputs, variables, rules, config import, packs, an
+   incident's manual resolve — with 503 `instance_standby`: written there,
+   they were reloaded (and input adapters started) on the standby while the
+   active instance kept the old configuration (Codex review 2026-11-22,
+   CW-01). Reads, acknowledgements, snoozes, templates, channels and keys
+   stay open: those are read from the database when used. The supervisor retries the lock every 15 s and starts the
    components when it gets it.
 4. The active instance verifies the lock every 15 s (which also keeps the
    connection from idling out). Connection lost and lock still free (MySQL
