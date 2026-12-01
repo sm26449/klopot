@@ -12,7 +12,7 @@ authors = [
 
 dependencies = [
     # Web framework
-    "fastapi>=0.140.0,<0.163",
+    "fastapi>=0.140.0,<0.166",
     # Explicit security floor: starlette <1.3.1 carries PYSEC-2026-161/-248/
     # -249/-2280/-2281 (and the 0.49.1 StaticFiles range DoS, A-03). FastAPI
     # >=0.140 no longer caps starlette, so pin the floor here directly.
@@ -33,7 +33,7 @@ dependencies = [
     # MQTT (async)
     "aiomqtt>=2.3.0,<3",
     # HTTP client (async, for channel adapters in S5)
-    "httpx>=0.28.0,<0.29",
+    "httpx>=0.28.0,<0.30",
     # Expression eval (rule conditions in S4)
     "simpleeval>=1.0.0,<2",
     # Linear-time regex for user-supplied patterns — no catastrophic
@@ -65,7 +65,7 @@ dev = [
     # share its loop. Do not mark tests anyio — that runs them in another one.
     "pytest-asyncio>=1.5.0,<2",
     "pytest-cov>=6.0.0,<8",
-    "httpx>=0.28.0,<0.29",  # also test client
+    "httpx>=0.28.0,<0.30",  # also test client
     "aiosqlite>=0.22.0,<0.23",  # in-memory test DB (S12c)
     # ruff and mypy floors match the lint config and mypy-baseline.txt (its
     # messages are mypy 2's wording).
