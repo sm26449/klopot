@@ -15,7 +15,7 @@ pack:
   description:
     en: "Templates for every alert OpenVigil sends — camera and NVR outages with their recovery, disk space, recording problems, backups, intruders, fall detection, noise and rule notifications, the daily digest — routed to one channel. Needs OpenVigil 2.2 (2.1 sends only fall detection)."
     ro: "Șabloane pentru fiecare alertă trimisă de OpenVigil — camere și NVR căzute și revenite, spațiu pe disc, probleme de înregistrare, copii de siguranță, intruși, detecția căderilor, zgomot și notificările regulilor, rezumatul zilei — trimise pe un canal. Necesită OpenVigil 2.2 (2.1 trimite doar detecția căderilor)."
-  version: 1.0.0
+  version: 1.1.0
   tags: [cameras, nvr, security, openvigil, api]
   parameters:
     - name: alert_channel
@@ -117,7 +117,7 @@ templates:
     title_template: "Recording keeps crashing — {cam}"
     message_template: "{text}{link}"
     description: "A camera's recorder crashed 5 times in under a minute. Context: text, cam (cam<id>)."
-    min_repeat_min: 30
+    min_repeat_min: 0   # the cooldown is per type, not per episode: it would hide a second camera
   - type: nvr_inregistrare_problema
     severity: warning
     icon: "⚠️"
@@ -125,7 +125,7 @@ templates:
     title_template: "Recording problem"
     message_template: "{text}{link}"
     description: "A gap or a problem in a camera's recording; a silent camera opens an episode."
-    min_repeat_min: 60
+    min_repeat_min: 0   # the cooldown is per type, not per episode: it would hide a second camera, or the recovery
   - type: nvr_inregistrare_oprita
     severity: critical
     icon: "🔒"
@@ -149,7 +149,82 @@ templates:
     title_template: "OpenVigil backup failed"
     message_template: "{text}{link}"
     description: "The nightly backup failed, or was written locally but did not leave the premises."
-    min_repeat_min: 360
+    min_repeat_min: 0   # the cooldown is per type, not per episode: it would hide a second camera, or the recovery
+  # Detection pipeline health (OpenVigil 2.2): a slow or stuck tracking loop, a stuck
+  # "Learn the scene" worker, the GPU video encoder lost — each opens an episode that
+  # OpenVigil closes itself with the matching recovery type.
+  - type: nvr_urmarire_lenta
+    severity: warning
+    icon: "🐢"
+    category: Cameras
+    title_template: "OpenVigil tracking degraded"
+    message_template: "{text}{link}"
+    description: "Object tracking is slow or stuck, a camera gives tracking no frames, or the stream readers fall behind; people crossing the frame may not become episodes. Episodes: urmarire, fara-cadre, cititoare. Context: text (tura_s for urmarire)."
+    min_repeat_min: 0
+  - type: nvr_urmarire_revenita
+    severity: info
+    icon: "✅"
+    category: Cameras
+    title_template: "OpenVigil tracking back to normal"
+    message_template: "{text}{link}"
+    description: "Recovery of nvr_urmarire_lenta (the episode's resolved_type)."
+    min_repeat_min: 0
+  - type: nvr_scena_blocata
+    severity: warning
+    icon: "🧊"
+    category: Cameras
+    title_template: "OpenVigil scene learning stuck"
+    message_template: "{text}{link}"
+    description: "“Learn the scene” has work queued but finishes nothing, or keeps failing. Context: text."
+    min_repeat_min: 0
+  - type: nvr_scena_revenita
+    severity: info
+    icon: "✅"
+    category: Cameras
+    title_template: "OpenVigil scene learning back"
+    message_template: "{text}{link}"
+    description: "Recovery of nvr_scena_blocata (the episode's resolved_type)."
+    min_repeat_min: 0
+  - type: nvr_video_gpu
+    severity: warning
+    icon: "🎞️"
+    category: Cameras
+    title_template: "OpenVigil GPU video encoding lost"
+    message_template: "{text}{link}"
+    description: "An NVIDIA GPU is visible but NVENC fails: HD, playback and exports fall back to the CPU. Context: text."
+    min_repeat_min: 0
+  - type: nvr_video_gpu_revenit
+    severity: info
+    icon: "✅"
+    category: Cameras
+    title_template: "OpenVigil GPU video encoding back"
+    message_template: "{text}{link}"
+    description: "Recovery of nvr_video_gpu (the episode's resolved_type)."
+    min_repeat_min: 0
+  - type: nvr_gazda
+    severity: warning
+    icon: "🩺"
+    category: Cameras
+    title_template: "OpenVigil host hardware"
+    message_template: "{text}{link}"
+    description: "The host's hardware: uncorrectable memory errors, many corrected ones or memory retired by the kernel, a disk getting worse in SMART (each time), a temperature above its threshold (episode). Context: text."
+    min_repeat_min: 0
+  - type: nvr_gazda_ok
+    severity: info
+    icon: "✅"
+    category: Cameras
+    title_template: "OpenVigil host hardware back to normal"
+    message_template: "{text}{link}"
+    description: "Recovery of a temperature episode of nvr_gazda (the episode's resolved_type)."
+    min_repeat_min: 0
+  - type: nvr_container_cazut
+    severity: critical
+    icon: "🧯"
+    category: Cameras
+    title_template: "OpenVigil service down"
+    message_template: "{text}{link}"
+    description: "Sent by OpenVigil's host watchdog: a container stopped or stays unhealthy (it restarts the unhealthy one). Context: text, serviciu."
+    min_repeat_min: 0
   # Detections and rules
   - type: nvr_intrus
     severity: critical
@@ -221,3 +296,12 @@ routes:
   - {template: nvr_zgomot, channel: "${alert_channel}", severity_min: info}
   - {template: nvr_regula, channel: "${alert_channel}", severity_min: info}
   - {template: nvr_rezumat, channel: "${alert_channel}", severity_min: info}
+  - {template: nvr_urmarire_lenta, channel: "${alert_channel}", severity_min: info}
+  - {template: nvr_urmarire_revenita, channel: "${alert_channel}", severity_min: info}
+  - {template: nvr_scena_blocata, channel: "${alert_channel}", severity_min: info}
+  - {template: nvr_scena_revenita, channel: "${alert_channel}", severity_min: info}
+  - {template: nvr_video_gpu, channel: "${alert_channel}", severity_min: info}
+  - {template: nvr_video_gpu_revenit, channel: "${alert_channel}", severity_min: info}
+  - {template: nvr_container_cazut, channel: "${alert_channel}", severity_min: info}
+  - {template: nvr_gazda, channel: "${alert_channel}", severity_min: info}
+  - {template: nvr_gazda_ok, channel: "${alert_channel}", severity_min: info}

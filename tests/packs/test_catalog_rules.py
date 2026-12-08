@@ -160,8 +160,10 @@ def test_openvigil_has_a_template_for_every_type_it_sends():
     sent = {"nvr_cadere", "nvr_camera_cazuta", "nvr_nvr_cazut", "nvr_disc_plin", "nvr_fluxuri_lipsa",
             "nvr_flux_regenerat", "nvr_zgomot", "nvr_regula", "nvr_intrus", "nvr_intrus_acasa",
             "nvr_inregistrare_bucla", "nvr_curatare_esuata", "nvr_spatiu_insuficient",
-            "nvr_inregistrare_problema", "nvr_inregistrare_oprita", "nvr_backup_esuat", "nvr_rezumat"}
-    recovered = {"nvr_camera_revenita", "nvr_nvr_revenit", "nvr_disc_ok", "nvr_inregistrare_reluata"}
+            "nvr_inregistrare_problema", "nvr_inregistrare_oprita", "nvr_backup_esuat", "nvr_rezumat",
+            "nvr_urmarire_lenta", "nvr_scena_blocata", "nvr_video_gpu", "nvr_container_cazut", "nvr_gazda"}
+    recovered = {"nvr_camera_revenita", "nvr_nvr_revenit", "nvr_disc_ok", "nvr_inregistrare_reluata",
+                 "nvr_urmarire_revenita", "nvr_scena_revenita", "nvr_video_gpu_revenit", "nvr_gazda_ok"}
     types = {t["type"] for t in render(catalog()["openvigil-nvr"]).document["templates"]}
     assert types == sent | recovered
 
