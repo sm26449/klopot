@@ -67,6 +67,7 @@ jobs:
       - name: Install runtime deps
         run: |
           python -m pip install --upgrade pip
+          pip install --require-hashes -r requirements.lock  # what the image ships
           pip install -e .
 
       - name: Wait for MySQL
@@ -229,6 +230,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
+          pip install --require-hashes -r requirements.lock  # what the image ships
           pip install -e ".[dev]"
       - name: Type check (fail on new errors only)
         # mypy exits non-zero whenever it prints any error, and it prints every
@@ -300,6 +302,7 @@ jobs:
         run: |
           python -m venv .venv
           .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install --require-hashes -r requirements.lock  # what the image ships
           .venv/bin/pip install -e .
       - run: scripts/rules_sim.sh
 
@@ -323,6 +326,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
+          pip install --require-hashes -r requirements.lock  # what the image ships
           pip install -e ".[dev]"
       - name: Run tests with coverage
         env:
@@ -383,6 +387,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
+          pip install --require-hashes -r requirements.lock  # what the image ships
           pip install -e ".[dev]"
       - name: Wait for MySQL
         run: |
@@ -423,6 +428,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
+          pip install --require-hashes -r requirements.lock  # what the image ships
           pip install -e .
       - name: Regenerate the spec
         run: python scripts/dump_openapi.py
@@ -436,6 +442,7 @@ jobs:
           cache: npm
       - name: SDKs match the spec
         run: |
+          pip install --require-hashes -r requirements.lock  # what the image ships
           pip install -e ".[dev]"
           npm ci
           scripts/generate_sdks.sh --check \

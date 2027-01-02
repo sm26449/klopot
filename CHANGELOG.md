@@ -34,6 +34,10 @@ adheres to [Semantic Versioning](https://semver.org/).
   `--upgrade` moves them); `scripts/check_lock.py` fails in `check.sh` and CI
   when `pyproject.toml` changed without a new lock.
 
+- CI tests the locked dependencies, the ones the image ships. It installed the
+  newest allowed ones, so a FastAPI release failed the gates of 1.4.0-rc.1
+  without a change here (that candidate has no published image; rc.2 is the
+  same application).
 - **Rule evaluation never waits for a send.** A rule fire (and the
   `rule_auto_disabled` alert) now commits its log row and deliveries and
   wakes the delivery worker, the way incident notices already did; before, the

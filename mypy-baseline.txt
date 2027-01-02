@@ -51,7 +51,6 @@ app/channels/manager.py:0: error: Function is missing a type annotation for one 
 app/channels/manager.py:0: error: Function is missing a type annotation for one or more parameters  [no-untyped-def]
 app/api/v1/variables.py:0: error: Missing type arguments for generic type "dict"  [type-arg]
 app/api/v1/variables.py:0: error: Function is missing a return type annotation  [no-untyped-def]
-app/core/outbox.py:0: error: Returning Any from function declared to return "int"  [no-any-return]
 app/core/outbox.py:0: error: Missing type arguments for generic type "dict"  [type-arg]
 app/core/outbox.py:0: error: Missing type arguments for generic type "dict"  [type-arg]
 app/core/dispatcher.py:0: error: Argument "effective_by_name" to "enqueue" has incompatible type "dict[str, dict[str, Any]]"; expected "dict[str, dict[Any, Any] | None] | None"  [arg-type]

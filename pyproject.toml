@@ -71,7 +71,7 @@ dev = [
     # messages are mypy 2's wording).
     "ruff>=0.17.0,<0.18",
     "black>=24.10.0,<27",
-    "mypy>=2.4.0,<3",
+    "mypy>=2.5.0,<2.6",
     "mypy-baseline>=0.7,<1",
     "types-croniter",
     "types-PyYAML",
