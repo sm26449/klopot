@@ -49,7 +49,8 @@ function useBeforeUnload(active) {
   }, [active]);
 }
 
-export function Drawer({ open, title, onClose, children, width = 520, dirty = false }) {
+// `footer`: the actions of the dialog, always in sight under the scrolling body.
+export function Drawer({ open, title, onClose, children, width = 520, dirty = false, footer = null }) {
   const ref = useRef(null);
   const titleId = dialogTitleId("drawer");
   // All close paths (Escape via useDialog, overlay click, X) go through this, so
@@ -77,8 +78,29 @@ export function Drawer({ open, title, onClose, children, width = 520, dirty = fa
         <button class="btn sm ghost" onClick=${requestClose} aria-label=${t("common.close")}>✕</button>
       </header>
       <div class="drawer-body">${children}</div>
+      ${footer ? html`<footer class="drawer-foot">${footer}</footer>` : null}
     </div>
   </div>`;
+}
+
+// ── Filters ────────────────────────────────────────────────────────
+// A filter bar whose selects fold behind one button on a phone, so the list
+// starts on the first screen. `search` stays visible; `active` counts the
+// filters in use (shown on the button). On a wide screen nothing folds.
+export function FilterBar({ active = 0, search, children }) {
+  const [open, setOpen] = useState(false);
+  return html`<div class=${"card filters foldable" + (open ? " open" : "")}>
+    <button type="button" class="btn sm filters-toggle" aria-expanded=${open ? "true" : "false"} onClick=${() => setOpen((v) => !v)}>
+      ${active ? t("common.filtersN", { n: active }) : t("common.filters")}</button>
+    <div class="filters-more">${children}</div>
+    ${search}
+  </div>`;
+}
+
+// Acknowledge in a list row: answers the press at once (lib/action.js useRowBusy).
+export function AckButton({ busy, onClick, label }) {
+  return html`<button type="button" class=${"btn sm ack" + (busy ? " done" : "")} disabled=${busy} onClick=${onClick}>
+    ${busy ? html`<span aria-hidden="true">✓ </span>` : null}${label}</button>`;
 }
 
 // ── Pager ──────────────────────────────────────────────────────────

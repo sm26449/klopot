@@ -295,3 +295,48 @@ test("api keys: a key limited to my address, a rate and alert types, labelled an
   const cell = page.getByRole("cell", { name: "1 allowed 120/min types: backup_* +1" });
   assert.ok(await until(async () => (await cell.count()) > 0), "the list shows the three restrictions");
 });
+
+test("log drawer: the actions stay in sight, and a snooze can be undone in place", async () => {
+  await go(page, "log");
+  await page.locator("tbody tr", { hasText: "storage-node" }).first().click();
+  const foot = page.locator(".drawer-foot");
+  await foot.waitFor();
+  const box = await foot.boundingBox();
+  assert.ok(box.y + box.height <= page.viewportSize().height + 1, "footer inside the window");
+  await foot.getByRole("button", { name: "8h" }).click();
+  const undo = foot.getByRole("button", { name: "Undo" });
+  await undo.waitFor();
+  const active = async () => (await api("GET", "/v1/snooze?active=true&limit=50")).items.filter((s) => s.target === "e2e_disk_full").length;
+  assert.equal(await active(), 1);
+  await undo.click();
+  await foot.getByRole("button", { name: "8h" }).waitFor();
+  assert.equal(await active(), 0);
+  await page.keyboard.press("Escape");
+});
+
+test("dashboard: a new critical shows without a refresh; Ack answers at once", async () => {
+  await go(page, "dashboard");
+  await page.waitForTimeout(500);
+  await api("POST", "/v1/fire", { type: "e2e_disk_full", context: { host: "arrived-live", pct: 99 }, test: false });
+  const row = page.locator(".crit-list li", { hasText: "arrived-live" });
+  await row.waitFor({ timeout: 8000 });
+  await page.route("**/ack", async (r) => { await new Promise((x) => setTimeout(x, 600)); await r.continue(); });
+  await row.locator("button").click();
+  await page.waitForTimeout(150);
+  assert.equal(await row.locator("button").isDisabled(), true, "the press is answered before the server");
+  await row.waitFor({ state: "detached", timeout: 5000 });
+  await page.unroute("**/ack");
+});
+
+test("menu: System starts folded, opens, and the choice is remembered", async () => {
+  await go(page, "dashboard");
+  const group = page.locator("nav.nav").getByRole("button", { name: /system/i });
+  assert.equal(await group.getAttribute("aria-expanded"), "false");
+  await group.click();
+  assert.equal(await until(() => page.locator("nav.nav a[href='#/operations']").isVisible()), true);
+  await page.reload({ waitUntil: "networkidle" });
+  assert.equal(await until(() => page.locator("nav.nav a[href='#/operations']").isVisible()), true);
+  await page.locator("nav.nav").getByRole("button", { name: /system/i }).click();
+  await go(page, "audit");   // the current page's group is never hidden
+  assert.equal(await page.locator("nav.nav a[href='#/audit']").isVisible(), true);
+});

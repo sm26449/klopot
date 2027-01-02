@@ -128,3 +128,23 @@ test("phone · a list table is one card per row, each cell labelled by its colum
   assert.equal(m.past, 0, "no cell runs past the screen");
   assert.equal(m.role, "table", "table semantics kept for screen readers");
 });
+
+test("phone · dashboard: what waits for a person is on the first screen", async () => {
+  await go(page, "dashboard");
+  const ack = page.locator(".crit-list .btn.ack").first();
+  await ack.waitFor();
+  const box = await ack.boundingBox();
+  assert.ok(box.y + box.height < page.viewportSize().height, `first Ack at y=${box.y}`);
+  const link = await page.locator(".crit-main a").first().boundingBox();
+  assert.ok(link.height >= 40, `critical link is ${link.height}px tall`);
+});
+
+test("phone · log: filters fold behind one button that counts them", async () => {
+  await go(page, "log?severity=critical");
+  const toggle = page.locator(".filters-toggle");
+  assert.match(await toggle.textContent(), /\(1\)/);
+  const severity = page.getByLabel(/severity/i).first();
+  assert.equal(await severity.isVisible(), false);
+  await toggle.click();
+  assert.equal(await until(() => severity.isVisible()), true);
+});

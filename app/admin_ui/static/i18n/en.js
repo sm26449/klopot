@@ -18,6 +18,9 @@ export default {
     noFailures: "No terminal failures.", attempts: "Attempts", created: "Created",
   },
   common: {
+    filters: "Filters",
+    filtersN: "Filters ({n})",
+    undo: "Undo",
     noMatch: "Nothing matches these filters.",
     clearFilters: "Clear filters",
     installPack: "Install a pack",
@@ -494,6 +497,9 @@ export default {
     toastNotApplied: "Not applied — resolve the errors first",
   },
   dashboard: {
+    allCriticals: "All {total} →",
+    allFine: "{n} parts, all fine",
+    othersFine: "{n} other parts are fine",
     acknowledged: "Acknowledged",
     title: "Dashboard",
     subtitle: "Health, last 24 h, and what needs attention.",
@@ -640,6 +646,7 @@ export default {
     deleteWarning: "Variables bound to this input will stop updating.",
   },
   incidents: {
+    toastResolved: "Incident resolved",
     blank: { title: "No open incidents", body: "An incident follows one problem from the first alert to its resolution. Incidents open when a rule with incidents enabled fires, or when Alertmanager sends an alert." },
     superseded: "Replaced by a newer episode of the same source",
     source: "Source",
@@ -769,6 +776,7 @@ export default {
     rowAria: "View notification: {title}",
     ack: "Ack",
     toastAcknowledged: "Acknowledged",
+    toastSnoozeUndone: "Snooze removed",
     toastSnoozed: "Snoozed \"{type}\" for {hours}h",
     testBadge: "test",
     dispatchedTo: "Dispatched to",

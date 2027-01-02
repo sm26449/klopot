@@ -15,6 +15,9 @@ export default {
     noFailures: "Nu există eșecuri definitive.", attempts: "Încercări", created: "Creat",
   },
   common: {
+    filters: "Filtre",
+    filtersN: "Filtre ({n})",
+    undo: "Anulează acțiunea",
     noMatch: "Nimic nu corespunde acestor filtre.",
     clearFilters: "Șterge filtrele",
     installPack: "Instalează un pachet",
@@ -491,6 +494,9 @@ export default {
     toastNotApplied: "Neaplicat — rezolvă mai întâi erorile",
   },
   dashboard: {
+    allCriticals: "Toate cele {total} →",
+    allFine: "{n} componente, toate în regulă",
+    othersFine: "Celelalte {n} componente sunt în regulă",
     acknowledged: "Confirmat",
     title: "Panou",
     subtitle: "Sănătate, ultimele 24 h și ce necesită atenție.",
@@ -637,6 +643,7 @@ export default {
     deleteWarning: "Variabilele legate de această intrare nu se vor mai actualiza.",
   },
   incidents: {
+    toastResolved: "Incident rezolvat",
     blank: { title: "Niciun incident deschis", body: "Un incident urmărește o problemă de la prima alertă până la rezolvare. Incidentele se deschid când se declanșează o regulă cu incidente activate sau când Alertmanager trimite o alertă." },
     superseded: "Înlocuit de un episod mai nou al aceleiași surse",
     source: "Sursă",
@@ -766,6 +773,7 @@ export default {
     rowAria: "Vezi notificarea: {title}",
     ack: "Confirmă",
     toastAcknowledged: "Confirmat",
+    toastSnoozeUndone: "Amânarea a fost anulată",
     toastSnoozed: "„{type}” amânat pentru {hours}h",
     testBadge: "test",
     dispatchedTo: "Expediat către",

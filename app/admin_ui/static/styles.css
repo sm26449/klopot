@@ -464,6 +464,12 @@ fieldset.gate .hint { margin: 0 0 10px; }
 .crit-list li:first-child { border-top: 0; padding-top: 2px; }
 .crit-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .crit-list .btn { flex-shrink: 0; }
+.crit-main a { display: inline-block; padding: 4px 0; }
+.crit-card.urgent { border-color: var(--crit); margin-bottom: 14px; }
+.crit-card .crit-all { margin: 8px 0 0; }
+/* Dashboard: the parts that are fine, folded into one line. */
+details.fine > summary { cursor: pointer; font-weight: 600; font-size: 13px; padding: 4px 0; }
+details.fine > .kv { margin-top: 6px; }
 
 /* Health badge with its label in the topbar. */
 .health { display: inline-flex; align-items: center; gap: 7px; }
@@ -478,6 +484,9 @@ fieldset.gate .hint { margin: 0 0 10px; }
   font-size: 11px; text-transform: uppercase; letter-spacing: .08em;
   color: var(--text-muted); padding: 8px 10px 4px; font-weight: 600;
 }
+button.nav-title { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 28px;
+  background: none; border: 0; cursor: pointer; text-align: left; font-family: inherit; border-radius: 8px; }
+button.nav-title:hover { color: var(--text); }
 .nav a {
   display: flex; align-items: center; gap: 10px;
   padding: 7px 10px; border-radius: 8px; color: var(--text);
@@ -604,6 +613,9 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 14px; }
 .filters input:not([type=checkbox]), .filters select { width: auto; min-width: 120px; padding: 6px 9px; }
 .filters .grow { flex: 1; min-width: 180px; }
+/* Foldable filters (lib/ui.js FilterBar): folded on a phone only. */
+.filters-more { display: contents; }
+.filters-toggle { display: none; }
 
 /* Chips */
 .chip {
@@ -616,6 +628,10 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 /* Log table live row highlight */
 .tbl.log tr:hover { background: var(--surface-2); }
 .live-row { animation: flash 1.4s ease-out; }
+/* What a press opened or changed eases in, briefly; nothing else moves. */
+details[open] > :not(summary), .filters.open .filters-more > *, .foot-group > * { animation: ease-open .14s ease-out; }
+.btn.ack.done > span { display: inline-block; animation: ease-open .14s ease-out; }
+@keyframes ease-open { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 .new-banner { display: block; width: 100%; margin-top: 12px; text-align: center;
   background: var(--accent-soft); color: var(--accent); border-color: var(--accent); font-weight: 600; }
 @keyframes flash { from { background: color-mix(in srgb, var(--signal) 22%, transparent); } to { background: transparent; } }
@@ -642,7 +658,12 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 @keyframes slidein { from { transform: translateX(16px); opacity: .6; } to { transform: none; opacity: 1; } }
 .drawer-head { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border); }
 .drawer-head h2 { margin: 0; flex: 1; }
-.drawer-body { padding: 16px 18px; overflow-y: auto; }
+.drawer-body { padding: 16px 18px; overflow-y: auto; flex: 1 1 auto; min-height: 0; }
+/* The dialog's actions stay in sight while its body scrolls. */
+.drawer-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex-shrink: 0;
+  padding: 10px 18px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--surface); }
+.drawer-foot .spacer { flex: 1; }
+.foot-group { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .why-row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
 .why-msg { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; }
 .why-h { font-size: 13px; margin: 14px 0 6px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
@@ -658,7 +679,6 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .delivery-card .kv { grid-template-columns: minmax(0, max-content) minmax(0, 1fr); }
 .delivery-card dd, .delivery-card b { overflow-wrap: anywhere; }
 .delivery-error { white-space: pre-wrap; }
-.why-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
 .json { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-family: var(--mono); font-size: 12px; overflow-x: auto; max-height: 340px; }
 
 /* Stat tiles */
@@ -852,6 +872,19 @@ html, body { overflow-x: hidden; }
   .tbl.stacked select, .tbl.stacked input:not([type=checkbox]):not([type=radio]) { width: 100%; }
   .tbl.stacked input[type=checkbox], .tbl.stacked input[type=radio] { width: auto; }
   .card:has(> table.tbl.stacked) { overflow-x: visible; }
+  /* Filters fold behind one button: the list starts on the first screen. */
+  .filters.foldable .filters-toggle { display: inline-flex; order: 1; }
+  .filters.foldable:not(.open) .filters-more { display: none; }
+  .filters.foldable.open .filters-more { display: flex; flex-direction: column; gap: 8px; width: 100%; order: 2; }
+  .filters.foldable input.grow { flex: 1 1 0; width: auto; min-width: 0; }
+  /* An incident as a compact card: title, then severity · state · age, and Ack. */
+  .tbl.incidents.stacked > tbody > tr { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 8px 12px; }
+  .tbl.incidents.stacked > tbody > tr > td { display: block; width: auto; padding: 2px 0; }
+  .tbl.incidents.stacked > tbody > tr > td:first-child { width: 100%; }
+  .tbl.incidents.stacked > tbody > tr > td::before { content: none; }
+  .tbl.incidents.stacked > tbody > tr > td:nth-child(5)::before { content: attr(data-label) " "; }
+  .tbl.incidents.stacked > tbody > tr > td.none, .tbl.incidents.stacked > tbody > tr > td.act:empty { display: none; }
+  .tbl.incidents.stacked > tbody > tr > td.act { margin-left: auto; }
 }
 
 /* ── Responsive ─────────────────────────────────────────── */
@@ -916,8 +949,7 @@ html, body { overflow-x: hidden; }
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
   }
-  .drawer { animation: none; }
-  .live-row { animation: none; }
+  .drawer, .live-row { animation: none; }
 }
 
 /* List count / truncation notice (audit A30). */
@@ -962,7 +994,9 @@ html, body { overflow-x: hidden; }
 @media (pointer: coarse) {
   .btn, .btn.sm, .cell-btn { min-height: 44px; }
   .btn.sm { padding-block: 8px; }
-  .nav a { min-height: 44px; }
+  .nav a, button.nav-title, details.fine > summary, .live-toggle { min-height: 44px; }
+  details.fine > summary { padding: 12px 0; }
+  .crit-main a { padding: 12px 0; margin-top: -4px; }
   .nav-toggle { min-width: 44px; min-height: 44px; justify-content: center; }
   .chk { min-height: 44px; }
   .chip.tag .x { min-width: 44px; min-height: 44px; display: inline-flex;
@@ -1027,7 +1061,7 @@ html, body { overflow-x: hidden; }
 .link-btn:hover { text-decoration: underline; }
 tr.row-link { cursor: pointer; }
 .tbl th.sel, .tbl td.sel { width: 32px; padding-right: 0; }
-@media (pointer: coarse) { .tbl td.sel input, .tbl th.sel input { width: 22px; height: 22px; } }
+@media (pointer: coarse) { .tbl td.sel input, .tbl th.sel input { width: 24px; height: 24px; min-width: 24px; } }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 a.chip { text-decoration: none; }
 a.chip:hover { text-decoration: underline; }
