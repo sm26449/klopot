@@ -3,6 +3,17 @@
 // root. English only (release notes are not translated per-line).
 export const CHANGELOG = [
   {
+    version: "1.4.0",
+    items: [
+      "Every alert says why it was sent or held: open it in the log and read \"In short\".",
+      "What needs you comes first: unacknowledged criticals lead the dashboard, Acknowledge is one press in every list, and a snooze can be undone in place.",
+      "A rule whose data is missing waits (\"no data\") instead of passing for false; an open incident no longer closes because its telemetry stopped — read the upgrade notes.",
+      "Rules: history functions (average, rise, time above…), one rule for many devices, sunrise and sunset.",
+      "A slow channel no longer delays the other alerts; essential parts are restarted on their own.",
+      "Packs for Seplos BMS, Fronius, OpenVigil and Multi-Bus Gateway.",
+    ],
+  },
+  {
     version: "1.2.0",
     items: [
       "Ready for the internet: the traefik overlay is private by default, and compose.public.yml opens only POST /v1/fire — read the upgrade notes.",

@@ -26,6 +26,10 @@ the release candidate before every final, and the commands.
   week in production restarts from it, and the release notes say so. Used
   once: 1.3.0-rc.3 (Kurier watchdog, ADR-0003), decided 2026-11-17.
 
+- **A final before the week is over** is likewise the owner's explicit
+  decision. Used once: 1.4.0, released the day its candidate was deployed
+  (2027-01-02); its 1.3 part had run in production since 2026-11-22.
+
 The public sees finals: the GitHub release marked *Latest*, the image
 `:latest`, the README and klopot.dev. A candidate is a GitHub **pre-release**
 and the image `:vX.Y.Z-rc.N` only.

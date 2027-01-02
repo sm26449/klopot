@@ -1,14 +1,10 @@
 # Project status — 2027-01-02
 
-**1.2.1** (2027-01-02) is the current release: 1.2.0 on a minimal image
-([KLOPOT-CVE.md](../KLOPOT-CVE.md)), with fixes from the 1.3 candidates. The
-[changelog](../CHANGELOG.md) has its upgrade notes (private-by-default proxy,
-inbound tokens required and at least 32 characters, anonymous health reduced
-to the status). Work since then is grouped there under **Unreleased** and
-ships as release candidates of the next version: each candidate sets its
-version with `scripts/version.py` ([RELEASING.md](RELEASING.md)), so builds
-of `main` now report `1.4.0-rc.N` (`pyproject.toml` writes it `1.4.0rcN`),
-not `1.2.1`. This page gets its next section at the final release. See
+**1.4.0** (2027-01-02, schema `0047`) is the current release;
+`pyproject.toml` and `GET /v1/version` say `1.4.0`. The
+[changelog](../CHANGELOG.md#upgrade-notes) has its behaviour changes and
+upgrade notes. Later work is grouped there under **Unreleased** and ships as
+release candidates of the next version ([RELEASING.md](RELEASING.md)). See
 [INTEGRATIONS_ROADMAP.md](INTEGRATIONS_ROADMAP.md) for the remaining
 integrations.
 
@@ -67,6 +63,22 @@ migration keeps the existing behaviour of keys and inputs.
 | Admin plane | `ALERTD_ADMIN_ALLOW_CIDRS`; anonymous health reduced to the status; login lockout per address with a per-user ceiling; live streams capped | — | [Auth model](AUTH_MODEL.md), [Deploy](DEPLOY.md) |
 | Activity log, errors | Refused anonymous requests kept 1 day; 500 reuses the request's trace and headers; 409 explains; `Permissions-Policy` | — | [Activity log](ACTIVITY_LOG.md) |
 
+## 1.2.1 and 1.4.0 — a minimal image, rules and deliveries to rely on
+
+1.2.1 (2027-01-02) is 1.2.0 on a minimal image
+([KLOPOT-CVE.md](../KLOPOT-CVE.md)). 1.4.0 (the same day) carries everything
+from the 1.3.0 candidates, which had no final of their own.
+
+| Area | What it adds or changes | Migration | Reference |
+|------|-------------------------|-----------|-----------|
+| Rules | History functions, parametric rules (`for_each`), sun and time functions, run state and history, "what if"; missing data is `no_data`, never "false" | `0045`, `0046` | [Expressions](EXPRESSION_LANGUAGE.md), [ADR-0004](adr/0004-rule-history-functions.md), [ADR-0005](adr/0005-parametric-rules.md) |
+| Delivery | Rule fires sent off the engine, one lane per channel; a supervisor restarts essential parts; one active instance per database | — | [ADR-0006](adr/0006-delivery-off-the-engine-and-a-supervisor.md), [ADR-0007](adr/0007-one-active-instance-per-database.md) |
+| Explanation | Why each alert was sent or held, with its timeline; operations report | `0047` | [API](API.md) |
+| API keys | Allowed alert types per key | `0044` | [Auth model](AUTH_MODEL.md) |
+| Admin UI | Urgent first, one-press acknowledge, undo, folded phone filters, rule editor in two tabs | — | [Admin UI](ADMIN_UI.md) |
+| Packs | Seplos BMS, Fronius, OpenVigil, Multi-Bus Gateway | — | [Packs](PACKS.md) |
+| Supply chain | Distroless image, locked dependencies, scan before publishing, SBOM and provenance | — | [KLOPOT-CVE.md](../KLOPOT-CVE.md) |
+
 ## Verifying a deployment
 
 This document makes no claim about what any particular installation runs.
@@ -80,6 +92,16 @@ To see what a deployment actually serves, check all three:
   (compare with the highest file in `alembic/versions/`).
 
 ## Validation
+
+**1.4.0 release gate (2027-01-02, on its candidate).** All of the following
+passed:
+
+- Ruff; no new mypy violations; OpenAPI and SDK drift checks; gitleaks.
+- pytest: 2160 on in-memory SQLite, 2176 on a disposable MySQL 8.
+- Node admin-UI tests: 436. Browser end-to-end: 98. Rule scenarios over a
+  real broker: 32.
+- Image scan: no CRITICAL, no HIGH with a fix.
+- Upgrade from 1.2.1 with data (schema 0043 → 0047).
 
 **1.2.0 release gate (2026-11-16).** All of the following passed:
 

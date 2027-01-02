@@ -4,55 +4,76 @@ All notable changes to Klopot are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
-## [1.4.0] - Unreleased
+## [Unreleased]
 
-### Changed
+## [1.4.0] — 2027-01-02
 
-- **The minimal image of 1.2.1** ([KLOPOT-CVE.md](KLOPOT-CVE.md)): distroless,
-  no shell, no package manager, root-owned application files — its upgrade
-  notes apply here too. Every build is scanned, and the image is published by
-  the digest that was scanned.
+Rules that can be trusted and alerts that explain themselves. Includes
+everything from the 1.3.0 candidates, which had no final release of their own.
+The release is 1.4.0-rc.2, renamed.
+
+### Behaviour changes
+
 - **A missing value is never read as "false" by a whole condition.**
   `device.on` alone, or `a.alarm OR b.alarm` with `a.alarm` missing and
   `b.alarm` false, is now `no_data` (an explicit default, `a.alarm OR false`,
   still decides). Before, an open incident closed as recovered when its
   telemetry disappeared.
-- **Admin UI: what needs a person comes first.** Unacknowledged criticals move
-  above every number and the page keeps itself current; components that are
-  fine fold into one line. Acknowledge answers the press at once, everywhere,
-  and is offered in each incident row. An alert's actions stay in sight under
-  its details, and a snooze made there can be undone in place. The menu's
-  System group starts folded (remembered per device). On a phone the filters
-  fold behind one button that counts them, incidents are compact cards, and
-  dashboard links are full-size touch targets.
+- **A recovery notice goes out only for an episode someone was told
+  about.** Before, closing an incident (a rule's recovery, or `status:
+  "resolved"` on `/v1/fire` and Alertmanager) always sent its
+  `resolved_template_type`, even when the failure itself was never
+  delivered — snoozed, in quiet hours, throttled, failed everywhere, or still
+  queued when it cleared. Now the notice is sent only if a firing notice
+  reached a channel (or is being sent) or someone acknowledged the incident;
+  otherwise the incident closes quietly and the still-queued page is
+  cancelled, as before. Raised by Multi-Bus Gateway's paired episodes.
+- **`regex_match` with a pattern RE2 cannot run is an error**, no longer a
+  silent `False`. RE2 has no lookahead, lookbehind or backreferences; such a
+  rule matched nothing and still showed "ok". A literal pattern is refused when
+  a rule is saved or imported; a stored one fails each evaluation (and is
+  auto-disabled after `ALERTD_EVAL_ERROR_DISABLE_THRESHOLD` errors, with the
+  `rule_auto_disabled` alert). A subject over 4096 characters is an error too.
+  **Before upgrading**, look for `(?=`, `(?!`, `(?<` and `\1` in your rules.
+- **A rule sees every variable its expressions read**, even when
+  `vars_extract` lists others: a variable left out of the list used to be a
+  "missing input" for ever. Notifications get those values too.
+- **An absent input is "no data" whether or not its name has a dot**, and so
+  is a variable whose value is `None` (an MQTT `null`) — before, `temp > 5`
+  with no `temp`, or `x.v > 5` with `x.v = null`, counted as evaluation errors
+  towards auto-disable. An unknown function is still an error.
+- **`NOT x` of a missing input waits for data** (`no_data`) instead of being
+  `True`: a rule such as `NOT infra.docker.x.running` counted a match at
+  every start, before the variable's first message (with `persist_n = 1` it
+  would fire). `NOT` of `false`, `0` or an empty string is unchanged.
+- **`avg()` of no values** no longer returns `0` (which matched every "below
+  threshold" rule while its inputs were missing): the rule waits for data.
+- `true` / `false` / `null` / `none` (any case) are literals in expressions.
+- **A call to an unknown function is refused when a rule is saved or
+  imported** (`422`, "unknown function: fersh()"), as are computed-variable
+  formulas: a typo failed every evaluation until auto-disable. A stored one
+  still fails at run time, as before.
+- **Computed variables use `ALERTD_TZ`**: `hour_now()`, `in_window()` and the
+  other time functions in a formula used UTC, unlike rules.
 
-- **The image installs pinned dependencies.** `requirements.lock` holds the
-  exact version and hashes of every runtime dependency (63 packages; the first
-  lock is exactly what 1.3.0-rc.11 runs) and the Dockerfile installs it with
-  `--require-hashes`: two builds of one commit get the same packages, and a
-  tampered download fails. `scripts/lock_deps.sh` regenerates it (keeps pins;
-  `--upgrade` moves them); `scripts/check_lock.py` fails in `check.sh` and CI
-  when `pyproject.toml` changed without a new lock.
+### Upgrade notes
 
-- CI tests the locked dependencies, the ones the image ships. It installed the
-  newest allowed ones, so a FastAPI release failed the gates of 1.4.0-rc.1
-  without a change here (that candidate has no published image; rc.2 is the
-  same application).
-- **Rule evaluation never waits for a send.** A rule fire (and the
-  `rule_auto_disabled` alert) now commits its log row and deliveries and
-  wakes the delivery worker, the way incident notices already did; before, the
-  engine made the first attempt inline, so one slow channel (up to the 45 s
-  first-attempt budget) held up the evaluation of every other rule. The
-  worker sends in one lane per channel — channels in parallel, a channel's
-  rows in order — instead of one delivery after another, so a slow SMS no
-  longer delays a Telegram message. `POST /v1/fire` and the UI test buttons
-  are unchanged: they still return the first attempt's outcome. A rule fire's
-  log row has no `dispatch_latency_ms` (the attempts carry their duration).
-- **A delivery due "now" is due at once on MySQL.** `DATETIME` rounds
-  microseconds, so its due time could be stored up to 0.5 s in the future and
-  the worker found it not yet due, sending it only at its next poll (10 s
-  later) — incident notices and escalations had that delay already. "Due now"
-  is now stored truncated to the second.
+- Coming from 1.2.x, read "Behaviour changes" above and check your rules
+  first; migrations `0044`–`0047` run on start. Going back to 1.2.x needs the
+  database backup from before the upgrade, because a release starts only on a
+  schema it knows.
+- The image is the minimal one of 1.2.1: no shell, no package manager. Coming
+  from 1.2.0 or older, read the 1.2.1 upgrade notes too.
+- Copy the new `docker-compose.yml` if you keep your own copy: it passes the
+  settings added since.
+- **`ALERTD_BOOTSTRAP_ADMIN_KEY` longer than 72 bytes is ignored** (logged as
+  an error). bcrypt reads at most 72 bytes: older releases silently cut a
+  longer key, bcrypt 5 refuses it. The generated key (`alertd_` +
+  `token_urlsafe(32)`, 50 characters) is unaffected; an API key longer than
+  72 bytes is refused as a wrong key without being hashed.
+- The image runs gunicorn with `uvicorn_worker.UvicornWorker` (the
+  `uvicorn-worker` package): `uvicorn.workers` is deprecated. A custom command
+  that names the old worker class still works, with a deprecation warning.
 
 ### Added
 
@@ -116,154 +137,6 @@ adheres to [Semantic Versioning](https://semver.org/).
   `for_each` changed); an outage that began before the
   window and is still open is listed; a section read from a capped query is
   named in `truncated`.
-
-### Fixed
-
-- **Cron schedules around a clock change.** A fixed hour in the repeated hour
-  fires once, an every-hour expression in both passes, and no occurrence is
-  computed twice or backwards. An invalid cron of one scheduled variable no
-  longer stops the others, and is refused on save.
-- A schedule whose late tick merges missed occurrences says so in the log.
-- A digest is no longer held back by an unrelated alert or a test of the same
-  type, and no longer counts tests or earlier digests.
-- An anomaly threshold counts the value that reaches it, and a cold start
-  never begins part-way to a fire.
-- Changing a wildcard aggregate's source, path or type drops the members read
-  the old way; its "too many members" warning clears when there is room again.
-- A provider receipt that arrives after the acknowledgement is cancelled too.
-- A stop waits for the activity-log batch being written, and counts one it had
-  to give up.
-- The demo's publisher waits for the broker instead of stopping for good.
-
-- **Every new episode of a throttled rule leaves a log row.** A plain rule
-  whose earlier fire was throttled was dropped without a trace when it fired
-  again inside the template's `min_repeat_min` — also when its condition had
-  gone false and come back, i.e. a new episode. Inside the idempotency window
-  the dispatcher also merged such an episode into the earlier throttled row.
-  Now a new occurrence is logged as `throttled` (with its own row); a
-  condition that simply stays true still logs once. Found in the production
-  week audit: 13 of 43 firing transitions had no notification row.
-- **A rule's `updated_at` changes only when the rule is edited.** The
-  engine's bookkeeping writes (`last_evaluated_at`, `last_fired_at`, the
-  eval-error counters, `fire_count_lifetime`) bumped it, so in production
-  every rule looked edited within the last minute.
-- **Changing only a variable's `stale_after_sec` keeps its value.** The
-  edit dropped the cached value like a rebind, and a retained MQTT value is
-  not resent to an unchanged subscription: on 2026-11-21 raising the backup
-  heartbeat's window blanked it until the next daily publish, and the backup
-  rule (`var_age(...) > 93600`) sent a false alert. The value now keeps the
-  time it arrived, under the new window; a real rebind (topic, `json_path`,
-  type, input) still drops it.
-- **Short input outages are recorded.** An MQTT or HTTP-poll input now
-  reports a lost or restored link the moment it happens; before, the input
-  manager sampled health every 15 s, so a broker drop that reconnected
-  within a second never reached the activity log (`system_events` had two
-  rows in a week of production). The event that ends an outage says how long
-  it lasted, and input events now carry the input's id.
-- **An edit of a wildcard aggregate keeps its members.** Changing an
-  aggregate over `site/+/power` (even only its staleness window) kept the
-  members whose topic equalled the pattern — none — so its value vanished
-  until every member published again. Members are now matched to the pattern.
-- **A deadlock no longer costs the retention sweep an hour.** A MySQL
-  deadlock or lock wait rolls the sweep back whole; it is now run again at
-  once, up to three times (`alertd_retention_runs_total{result="retried"}`).
-  Seen once in production on 2026-11-22.
-
-## [Unreleased]
-
-### Behaviour changes
-
-- **A recovery notice goes out only for an episode someone was told
-  about.** Before, closing an incident (a rule's recovery, or `status:
-  "resolved"` on `/v1/fire` and Alertmanager) always sent its
-  `resolved_template_type`, even when the failure itself was never
-  delivered — snoozed, in quiet hours, throttled, failed everywhere, or still
-  queued when it cleared. Now the notice is sent only if a firing notice
-  reached a channel (or is being sent) or someone acknowledged the incident;
-  otherwise the incident closes quietly and the still-queued page is
-  cancelled, as before. Raised by Multi-Bus Gateway's paired episodes.
-- **`regex_match` with a pattern RE2 cannot run is an error**, no longer a
-  silent `False`. RE2 has no lookahead, lookbehind or backreferences; such a
-  rule matched nothing and still showed "ok". A literal pattern is refused when
-  a rule is saved or imported; a stored one fails each evaluation (and is
-  auto-disabled after `ALERTD_EVAL_ERROR_DISABLE_THRESHOLD` errors, with the
-  `rule_auto_disabled` alert). A subject over 4096 characters is an error too.
-  **Before upgrading**, look for `(?=`, `(?!`, `(?<` and `\1` in your rules.
-- **A rule sees every variable its expressions read**, even when
-  `vars_extract` lists others: a variable left out of the list used to be a
-  "missing input" for ever. Notifications get those values too.
-- **An absent input is "no data" whether or not its name has a dot**, and so
-  is a variable whose value is `None` (an MQTT `null`) — before, `temp > 5`
-  with no `temp`, or `x.v > 5` with `x.v = null`, counted as evaluation errors
-  towards auto-disable. An unknown function is still an error.
-- **`NOT x` of a missing input waits for data** (`no_data`) instead of being
-  `True`: a rule such as `NOT infra.docker.x.running` counted a match at
-  every start, before the variable's first message (with `persist_n = 1` it
-  would fire). `NOT` of `false`, `0` or an empty string is unchanged.
-- **`avg()` of no values** no longer returns `0` (which matched every "below
-  threshold" rule while its inputs were missing): the rule waits for data.
-- `true` / `false` / `null` / `none` (any case) are literals in expressions.
-- **A call to an unknown function is refused when a rule is saved or
-  imported** (`422`, "unknown function: fersh()"), as are computed-variable
-  formulas: a typo failed every evaluation until auto-disable. A stored one
-  still fails at run time, as before.
-- **Computed variables use `ALERTD_TZ`**: `hour_now()`, `in_window()` and the
-  other time functions in a formula used UTC, unlike rules.
-
-### Upgrade notes
-
-- **`ALERTD_BOOTSTRAP_ADMIN_KEY` longer than 72 bytes is ignored** (logged as
-  an error). bcrypt reads at most 72 bytes: older releases silently cut a
-  longer key, bcrypt 5 refuses it. The generated key (`alertd_` +
-  `token_urlsafe(32)`, 50 characters) is unaffected; an API key longer than
-  72 bytes is refused as a wrong key without being hashed.
-- The image runs gunicorn with `uvicorn_worker.UvicornWorker` (the
-  `uvicorn-worker` package): `uvicorn.workers` is deprecated. A custom command
-  that names the old worker class still works, with a deprecation warning.
-- **Migration 0047** adds the nullable column `notifications_log.explain`
-  (since rc.12; ~1 s, no backfill). 1.3.0 does not use it: it is there so an
-  install upgraded to 1.4 — which records why each alert was sent or held in
-  it — can go back to 1.3.0 (a release only starts on a schema it knows).
-
-### Changed
-
-- **Release candidates.** A release cycle starts with `X.Y.Z-rc.N` (a GitHub
-  pre-release and the image `:vX.Y.Z-rc.N`, never `:latest`), which runs in
-  production for about a week and takes only fixes; the final is the last
-  candidate, renamed. `scripts/version.py` writes and checks the version in
-  every file (the Python packages carry it as `1.3.0rc1`). Policy and
-  commands: `docs/RELEASING.md`.
-- Dependencies: SQLAlchemy 2.1 (installed as `sqlalchemy[asyncio]` — 2.1 no
-  longer brings `greenlet`, which the async engine needs), uvicorn 0.54,
-  gunicorn 27, bcrypt 5, argon2-cffi 25, croniter 7, structlog 26,
-  prometheus-client 0.26. Dev: ruff 0.17, mypy 2, black 26, pytest 9,
-  pytest-asyncio 1.5, pytest-cov 7, aiosqlite 0.22; openapi-typescript
-  7.13. Held back, with the reason in Dependabot's config:
-  `openapi-python-client` 0.29.1.
-- Tests: one async plugin (pytest-asyncio, auto mode) instead of AnyIO's
-  for 84 files and pytest-asyncio for their fixtures, and the WebSocket
-  tests drive the app in the test's own loop (`tests/_ws.py`) instead of
-  Starlette's `TestClient` thread — the cookie / Origin check now runs on
-  the MySQL gate too.
-- `affected_rows()` (`app.db`) reads the row count of an UPDATE / DELETE in
-  one typed place instead of five; the failed-operations list reads only the
-  columns it shows. The mypy baseline lost eight entries.
-- CI: `actions/setup-python` 7; the MySQL job may take 30 minutes.
-- The enums shared by the database and the API (`Severity`, `ChannelKind`,
-  `InputKind`, …) are defined once, in `app/enums.py`, instead of twice kept
-  in step by hand, and are `StrEnum`s: `str()` and f-strings give the value
-  (`critical`), not `Severity.critical`. The API and the stored values are
-  unchanged (`openapi/v1.json` identical).
-- Development needs Node 22+ (`.nvmrc`: 24): jsdom 31 and Playwright 1.65;
-  the test scripts pin the TAP reporter, which Node 23+ no longer uses by
-  default.
-- A delivery held back by its channel's rate limit is retried when a slot
-  frees — the oldest send leaving the 60 s window — instead of after a fixed
-  30 s (often refused again). The channel limit stays "at most N in any 60 s";
-  the API keys' GCRA limiter would allow close to 2N in a minute, too loose
-  for a provider's limit.
-
-### Added
 
 - **Rule editor in two tabs** — *Basic* (what every rule needs, plus *Check
   the rule*: Eval now, Test fire prefilled with live values, instances, state
@@ -356,6 +229,85 @@ adheres to [Semantic Versioning](https://semver.org/).
   sends as episodes — MBG ADR-0053). `tests/packs/test_catalog_rules.py`
   runs every catalog rule against scenarios. The README screenshots show the OpenVigil and MBG packs in use.
 
+### Changed
+
+- **The minimal image of 1.2.1** ([KLOPOT-CVE.md](KLOPOT-CVE.md)): distroless,
+  no shell, no package manager, root-owned application files — its upgrade
+  notes apply here too. Every build is scanned, and the image is published by
+  the digest that was scanned.
+- **Admin UI: what needs a person comes first.** Unacknowledged criticals move
+  above every number and the page keeps itself current; components that are
+  fine fold into one line. Acknowledge answers the press at once, everywhere,
+  and is offered in each incident row. An alert's actions stay in sight under
+  its details, and a snooze made there can be undone in place. The menu's
+  System group starts folded (remembered per device). On a phone the filters
+  fold behind one button that counts them, incidents are compact cards, and
+  dashboard links are full-size touch targets.
+
+- **The image installs pinned dependencies.** `requirements.lock` holds the
+  exact version and hashes of every runtime dependency (63 packages; the first
+  lock is exactly what 1.3.0-rc.11 runs) and the Dockerfile installs it with
+  `--require-hashes`: two builds of one commit get the same packages, and a
+  tampered download fails. `scripts/lock_deps.sh` regenerates it (keeps pins;
+  `--upgrade` moves them); `scripts/check_lock.py` fails in `check.sh` and CI
+  when `pyproject.toml` changed without a new lock.
+
+- CI tests the locked dependencies, the ones the image ships. It installed the
+  newest allowed ones, so a FastAPI release failed the gates of 1.4.0-rc.1
+  without a change here (that candidate has no published image; rc.2 is the
+  same application).
+- **Rule evaluation never waits for a send.** A rule fire (and the
+  `rule_auto_disabled` alert) now commits its log row and deliveries and
+  wakes the delivery worker, the way incident notices already did; before, the
+  engine made the first attempt inline, so one slow channel (up to the 45 s
+  first-attempt budget) held up the evaluation of every other rule. The
+  worker sends in one lane per channel — channels in parallel, a channel's
+  rows in order — instead of one delivery after another, so a slow SMS no
+  longer delays a Telegram message. `POST /v1/fire` and the UI test buttons
+  are unchanged: they still return the first attempt's outcome. A rule fire's
+  log row has no `dispatch_latency_ms` (the attempts carry their duration).
+- **A delivery due "now" is due at once on MySQL.** `DATETIME` rounds
+  microseconds, so its due time could be stored up to 0.5 s in the future and
+  the worker found it not yet due, sending it only at its next poll (10 s
+  later) — incident notices and escalations had that delay already. "Due now"
+  is now stored truncated to the second.
+
+- **Release candidates.** A release cycle starts with `X.Y.Z-rc.N` (a GitHub
+  pre-release and the image `:vX.Y.Z-rc.N`, never `:latest`), which runs in
+  production for about a week and takes only fixes; the final is the last
+  candidate, renamed. `scripts/version.py` writes and checks the version in
+  every file (the Python packages carry it as `1.3.0rc1`). Policy and
+  commands: `docs/RELEASING.md`.
+- Dependencies: SQLAlchemy 2.1 (installed as `sqlalchemy[asyncio]` — 2.1 no
+  longer brings `greenlet`, which the async engine needs), uvicorn 0.54,
+  gunicorn 27, bcrypt 5, argon2-cffi 25, croniter 7, structlog 26,
+  prometheus-client 0.26. Dev: ruff 0.17, mypy 2, black 26, pytest 9,
+  pytest-asyncio 1.5, pytest-cov 7, aiosqlite 0.22; openapi-typescript
+  7.13. Held back, with the reason in Dependabot's config:
+  `openapi-python-client` 0.29.1.
+- Tests: one async plugin (pytest-asyncio, auto mode) instead of AnyIO's
+  for 84 files and pytest-asyncio for their fixtures, and the WebSocket
+  tests drive the app in the test's own loop (`tests/_ws.py`) instead of
+  Starlette's `TestClient` thread — the cookie / Origin check now runs on
+  the MySQL gate too.
+- `affected_rows()` (`app.db`) reads the row count of an UPDATE / DELETE in
+  one typed place instead of five; the failed-operations list reads only the
+  columns it shows. The mypy baseline lost eight entries.
+- CI: `actions/setup-python` 7; the MySQL job may take 30 minutes.
+- The enums shared by the database and the API (`Severity`, `ChannelKind`,
+  `InputKind`, …) are defined once, in `app/enums.py`, instead of twice kept
+  in step by hand, and are `StrEnum`s: `str()` and f-strings give the value
+  (`critical`), not `Severity.critical`. The API and the stored values are
+  unchanged (`openapi/v1.json` identical).
+- Development needs Node 22+ (`.nvmrc`: 24): jsdom 31 and Playwright 1.65;
+  the test scripts pin the TAP reporter, which Node 23+ no longer uses by
+  default.
+- A delivery held back by its channel's rate limit is retried when a slot
+  frees — the oldest send leaving the 60 s window — instead of after a fixed
+  30 s (often refused again). The channel limit stays "at most N in any 60 s";
+  the API keys' GCRA limiter would allow close to 2N in a minute, too loose
+  for a provider's limit.
+
 ### Security
 
 - **API keys: a wildcard-only alert type is refused.** `allowed_types`
@@ -376,6 +328,56 @@ adheres to [Semantic Versioning](https://semver.org/).
   own `forwarded_allow_ips`.
 
 ### Fixed
+
+- **Cron schedules around a clock change.** A fixed hour in the repeated hour
+  fires once, an every-hour expression in both passes, and no occurrence is
+  computed twice or backwards. An invalid cron of one scheduled variable no
+  longer stops the others, and is refused on save.
+- A schedule whose late tick merges missed occurrences says so in the log.
+- A digest is no longer held back by an unrelated alert or a test of the same
+  type, and no longer counts tests or earlier digests.
+- An anomaly threshold counts the value that reaches it, and a cold start
+  never begins part-way to a fire.
+- Changing a wildcard aggregate's source, path or type drops the members read
+  the old way; its "too many members" warning clears when there is room again.
+- A provider receipt that arrives after the acknowledgement is cancelled too.
+- A stop waits for the activity-log batch being written, and counts one it had
+  to give up.
+- The demo's publisher waits for the broker instead of stopping for good.
+
+- **Every new episode of a throttled rule leaves a log row.** A plain rule
+  whose earlier fire was throttled was dropped without a trace when it fired
+  again inside the template's `min_repeat_min` — also when its condition had
+  gone false and come back, i.e. a new episode. Inside the idempotency window
+  the dispatcher also merged such an episode into the earlier throttled row.
+  Now a new occurrence is logged as `throttled` (with its own row); a
+  condition that simply stays true still logs once. Found in the production
+  week audit: 13 of 43 firing transitions had no notification row.
+- **A rule's `updated_at` changes only when the rule is edited.** The
+  engine's bookkeeping writes (`last_evaluated_at`, `last_fired_at`, the
+  eval-error counters, `fire_count_lifetime`) bumped it, so in production
+  every rule looked edited within the last minute.
+- **Changing only a variable's `stale_after_sec` keeps its value.** The
+  edit dropped the cached value like a rebind, and a retained MQTT value is
+  not resent to an unchanged subscription: on 2026-11-21 raising the backup
+  heartbeat's window blanked it until the next daily publish, and the backup
+  rule (`var_age(...) > 93600`) sent a false alert. The value now keeps the
+  time it arrived, under the new window; a real rebind (topic, `json_path`,
+  type, input) still drops it.
+- **Short input outages are recorded.** An MQTT or HTTP-poll input now
+  reports a lost or restored link the moment it happens; before, the input
+  manager sampled health every 15 s, so a broker drop that reconnected
+  within a second never reached the activity log (`system_events` had two
+  rows in a week of production). The event that ends an outage says how long
+  it lasted, and input events now carry the input's id.
+- **An edit of a wildcard aggregate keeps its members.** Changing an
+  aggregate over `site/+/power` (even only its staleness window) kept the
+  members whose topic equalled the pattern — none — so its value vanished
+  until every member published again. Members are now matched to the pattern.
+- **A deadlock no longer costs the retention sweep an hour.** A MySQL
+  deadlock or lock wait rolls the sweep back whole; it is now run again at
+  once, up to three times (`alertd_retention_runs_total{result="retried"}`).
+  Seen once in production on 2026-11-22.
 
 - **The restore drill no longer reports a good dump as corrupt.** Its
   readiness query could reach the mysql image's temporary init server just

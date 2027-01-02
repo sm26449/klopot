@@ -39,8 +39,11 @@
 > Klopot s-a născut ca serviciul de alertare al unui sistem de monitorizare a
 > energiei de acasă, dar nimic din el nu este specific unui domeniu.
 
-**Starea versiunii.** 1.2.0 (2026-11-16) este versiunea curentă — pregătită
-pentru internet: proxy privat implicit, limite pe fiecare cale de intrare și
+**Starea versiunii.** 1.4.0 (2027-01-02) este versiunea curentă: fiecare alertă
+spune de ce a fost trimisă sau reținută, regulile așteaptă datele care lipsesc,
+cunosc istoricul și acoperă mai multe dispozitive, iar un canal lent nu le mai
+întârzie pe celelalte. 1.2.1 a trecut la o imagine minimală, fără shell
+([KLOPOT-CVE.md](KLOPOT-CVE.md)). 1.2.0 a pregătit-o pentru internet: proxy privat implicit, limite pe fiecare cale de intrare și
 restricții de adresă și de ritm pe cheie și pe intrare; câteva valori implicite
 sunt mai stricte, deci citește notele de actualizare. 1.1.1 a eliminat parolele
 implicite. 1.1.0, peste escaladările durabile, incidentele de regulă, acțiunile Telegram, ieșirea MQTT
