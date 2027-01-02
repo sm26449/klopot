@@ -3,8 +3,8 @@
 .github/
 
 # Python build artifacts
-__pycache__/
-*.py[cod]
+**/__pycache__/
+**/*.py[cod]
 *.egg-info/
 .pytest_cache/
 .mypy_cache/
@@ -37,6 +37,15 @@ sdk/
 README.md
 CLAUDE.md
 CLAUDE.local.md
+
+# Local-only data: .gitignore does not apply to the build context.
+private/
+.audit/
+node_modules/
+test-results/
+playwright-report/
+mypy-report.txt
+KLOPOT-CVE.md
 
 # scripts/ is needed at runtime (seed) — DO NOT exclude
 

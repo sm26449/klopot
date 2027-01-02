@@ -38,7 +38,7 @@ def main() -> int:
             importlib.import_module(mod.name)
         except Exception as exc:
             failed.append(f"{mod.name}: {exc!r}")
-    for name in ("gunicorn.app.wsgiapp", "uvicorn.workers", "alembic.config", "uvloop", "httptools"):
+    for name in ("gunicorn.app.wsgiapp", "app.worker", "alembic.config", "uvloop", "httptools"):
         importlib.import_module(name)
     ZoneInfo("Europe/Bucharest")
     if not ssl.create_default_context().get_ca_certs():
