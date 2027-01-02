@@ -88,6 +88,7 @@ mysql_gate() {
 }
 
 step "ruff" "$PY" -m ruff check app scripts
+step "dependency lock" "$PY" scripts/check_lock.py
 if [ "$FAST" = 0 ]; then step "mypy (baseline)" mypy_baseline; fi
 step "pytest (SQLite)" env ALERTD_MQTT_HOST="" "$PY" -m pytest -q -p no:cacheprovider -m "not mysql"
 if [ "$FAST" = 0 ]; then
