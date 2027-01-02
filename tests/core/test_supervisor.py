@@ -271,7 +271,7 @@ async def test_sqlite_always_holds_the_instance_lock(db_engine):
     await lock.release()
 
 
-# ── Codex review 2026-11-22 CW-03: a worker that died with an exception ──
+# ── Independent review 2026-11-22 CW-03: a worker that died with an exception ──
 
 
 async def _dead_worker():

@@ -39,7 +39,7 @@ or stuck component on its own.
    strict FIFO per episode: a "firing" waiting for a retry (backoff) or held
    by another lane's lease is skipped, and the "resolved" behind it may go
    first; incident policy may also cancel a "firing" never sent. Blocking a
-   channel behind one retry would delay every later alert instead (Codex
+   channel behind one retry would delay every later alert instead (independent
    review 2026-11-22).
    The poll every 10 s stays as the safety net. Double sends stay prevented by
    the same mechanisms as before: the lease compare-and-set per row, the

@@ -152,7 +152,7 @@ def test_p95():
     assert _p95(list(range(1, 21))) == 19
 
 
-# ── Codex review 2026-11-22: CW-04, CW-05, CW-06 ──────────────────
+# ── Independent review 2026-11-22: CW-04, CW-05, CW-06 ──────────────────
 
 
 async def test_one_row_is_matched_to_one_firing_only(db_client, db_session, admin_key, make_rule, make_template):

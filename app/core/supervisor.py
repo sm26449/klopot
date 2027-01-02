@@ -59,7 +59,7 @@ STOP_TIMEOUT_SEC = 15.0
 
 # The components the lifespan puts under the supervisor as essential, by
 # supervisor name. Health reads the same list, so a component the supervisor
-# keeps alive is one whose death fails readiness (Codex review 2026-11-22,
+# keeps alive is one whose death fails readiness (independent review 2026-11-22,
 # CW-09). The input manager's health name is ``input_manager`` (``mqtt`` is
 # the inputs' connectivity).
 ESSENTIAL_COMPONENTS = ("inputs", "engine", "scheduler", "delivery")

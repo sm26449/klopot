@@ -1,4 +1,4 @@
-"""A standby instance refuses configuration changes (Codex review
+"""A standby instance refuses configuration changes (independent review
 2026-11-22, CW-01).
 
 The active instance holds inputs, variables and rules in memory and reloads

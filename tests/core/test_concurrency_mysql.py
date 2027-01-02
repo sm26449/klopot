@@ -239,7 +239,7 @@ async def test_one_instance_lock_per_database(db_session):
 
 
 async def test_the_instance_lock_takes_no_slot_of_the_application_pool(db_session):
-    """Codex review 2026-11-22 CW-10: the lock's connection, held for the
+    """Independent review 2026-11-22 CW-10: the lock's connection, held for the
     process's lifetime, came from the application's pool — with
     pool_size=1, max_overflow=0 no request could get a connection."""
     from sqlalchemy import text

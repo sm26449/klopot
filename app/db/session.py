@@ -95,7 +95,7 @@ def init_engine() -> None:
 def create_dedicated_engine() -> AsyncEngine:
     """An engine of its own, without a pool, for a connection a component
     holds for the process's lifetime (the instance lock): it must not take a
-    slot of the application's pool (Codex review 2026-11-22, CW-10)."""
+    slot of the application's pool (independent review 2026-11-22, CW-10)."""
     from sqlalchemy.pool import NullPool
 
     # The same database as the application's engine (tests point that one

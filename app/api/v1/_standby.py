@@ -1,4 +1,4 @@
-"""Refuse configuration changes on a standby instance (Codex review
+"""Refuse configuration changes on a standby instance (independent review
 2026-11-22, CW-01).
 
 A standby runs no background component; the active instance loaded its

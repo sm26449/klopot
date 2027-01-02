@@ -79,7 +79,7 @@ class DeliveryWorker:
             except Exception:
                 # A task that already died re-raises its exception here. The
                 # stop itself succeeded: say why it died and let the
-                # supervisor start a fresh one (Codex review CW-03).
+                # supervisor start a fresh one (independent review CW-03).
                 logger.exception("delivery worker had died")
 
     def is_alive(self) -> bool:

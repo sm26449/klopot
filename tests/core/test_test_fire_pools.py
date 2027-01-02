@@ -1,5 +1,5 @@
 """Test fires: a tag for everyone, a privilege for administrators
-(public-exposure review, High: Codex #2 / Claude F1).
+(public-exposure review, High: findings 2 and F1).
 
 `test: true` on /v1/fire used to skip the throttle, the delivery gate, quiet
 hours, the duplicate claim and the per-type cooldown for any `fire` key — an

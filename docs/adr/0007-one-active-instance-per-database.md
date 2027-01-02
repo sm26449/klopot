@@ -33,7 +33,7 @@ already decides when components start, so it is the natural gate.
    reload into memory — inputs, variables, rules, config import, packs, an
    incident's manual resolve — with 503 `instance_standby`: written there,
    they were reloaded (and input adapters started) on the standby while the
-   active instance kept the old configuration (Codex review 2026-11-22,
+   active instance kept the old configuration (independent review 2026-11-22,
    CW-01). Reads, acknowledgements, snoozes, templates, channels and keys
    stay open: those are read from the database when used. The supervisor retries the lock every 15 s and starts the
    components when it gets it.
@@ -53,7 +53,7 @@ already decides when components start, so it is the natural gate.
   should talk to one instance. The reverse proxy can follow readiness.
 - The lock name is per database, so two Klopots on two databases of one
   server do not collide; a renamed database is a new lock.
-- **A guard with periodic detection, not strict fencing** (Codex review
+- **A guard with periodic detection, not strict fencing** (independent review
   2026-11-22, CW-02). The lock lives on its own connection; the work runs on
   others. When that connection is lost (killed, network), MySQL frees the
   lock at once and a standby may take it, while the old instance stays
@@ -68,7 +68,7 @@ already decides when components start, so it is the natural gate.
 - "Takes over within 15 s" is the nominal check interval, not a bound.
 - One more connection per process is held for the process's lifetime —
   from an engine of its own without a pool, so it never takes a slot of
-  `ALERTD_DATABASE_POOL_SIZE` (Codex review 2026-11-22, CW-10).
+  `ALERTD_DATABASE_POOL_SIZE` (independent review 2026-11-22, CW-10).
 
 ## Alternatives
 

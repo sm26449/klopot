@@ -1,4 +1,4 @@
-"""POST /v1/fire bounds its `context` (public-exposure review, Codex #3):
+"""POST /v1/fire bounds its `context` (public-exposure review, finding 3):
 size as compact JSON (ALERTD_FIRE_CONTEXT_MAX_BYTES, default 16 KiB) and
 nesting depth (16). Only the 1 MiB request cap bounded it, and an unknown
 type still stored it."""

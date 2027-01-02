@@ -207,7 +207,7 @@ class InputManager:
         if standby_detail() is not None:
             # A standby runs no input: loading would start adapters (polling,
             # subscribing) on a process that must not run them. It loads the
-            # latest configuration when it becomes active (Codex review
+            # latest configuration when it becomes active (independent review
             # 2026-11-22, CW-01; the API refuses such changes on a standby).
             logger.info("standby: input reload skipped")
             return

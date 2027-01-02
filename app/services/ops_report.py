@@ -111,7 +111,7 @@ async def _expected(session: AsyncSession, since: datetime, until: datetime,
     """Each firing transition is matched to one notification row of its rule
     — of its instance, for a parametric rule — written in the same evaluation,
     and each row to one transition at most: two transitions (two instances, a
-    quick re-fire) and one row are one match and one missing row (Codex review
+    quick re-fire) and one row are one match and one missing row (independent review
     2026-11-22, CW-04)."""
     in_window = and_(RuleTransition.to_state == "firing", RuleTransition.at >= since, RuleTransition.at <= until)
     n_firing = (await session.execute(select(func.count()).select_from(RuleTransition).where(in_window))).scalar_one()

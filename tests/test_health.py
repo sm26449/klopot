@@ -112,7 +112,7 @@ def test_every_health_code_has_ui_strings() -> None:
         assert not missing, (lang, missing)
 
 
-# ── Codex review 2026-11-22 CW-09: one definition of "essential" ──────
+# ── Independent review 2026-11-22 CW-09: one definition of "essential" ──────
 
 
 def test_every_supervised_essential_component_fails_readiness() -> None:

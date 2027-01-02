@@ -115,7 +115,7 @@ class VariableResolver:
         # window. Clearing it blanked a retained MQTT value until its next
         # publish (the broker does not resend it to a subscription that did
         # not change): a day-long false "missing" for a daily heartbeat,
-        # 2026-11-21 (Codex review 2026-11-22, CW-08). A derived value
+        # 2026-11-21 (independent review 2026-11-22, CW-08). A derived value
         # (aggregate / computed) is still rebuilt: its deadline comes from
         # its evidence.
         restaled = {

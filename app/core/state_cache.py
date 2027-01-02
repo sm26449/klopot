@@ -222,7 +222,7 @@ class StateCache:
     def restale(self, name: str, stale_after_sec: float | None) -> bool:
         """Give a direct value a new staleness window, keeping its value and
         the time it arrived: only the variable's ``stale_after_sec`` changed
-        (Codex review 2026-11-22, CW-08). Its deadline is ``ts`` + the new
+        (independent review 2026-11-22, CW-08). Its deadline is ``ts`` + the new
         window, as when it was set. False when nothing is cached."""
         snap = self._values.get(name)
         if snap is None:

@@ -3,7 +3,7 @@
 ``context`` (``POST /v1/fire``) is stored with the notification, hashed for
 de-duplication and walked when the template renders. Only the 1 MiB request
 cap bounded it, and an unknown ``type`` stored it even though nothing was
-sent (public-exposure review, Codex #3). The budget: its compact JSON in
+sent (public-exposure review, finding 3). The budget: its compact JSON in
 UTF-8 within ``max_bytes`` (``ALERTD_FIRE_CONTEXT_MAX_BYTES``) and nesting
 no deeper than ``MAX_DEPTH``. Pure, so a schema validator and an ingest path
 can share it.

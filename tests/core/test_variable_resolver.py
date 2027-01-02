@@ -561,7 +561,7 @@ async def test_schedule_does_not_fire_outside_window(resolver, cache):
     assert cache.get("daily") is None
 
 
-# ── Codex review 2026-11-22 CW-08 (W-06): a new staleness window only ──
+# ── Independent review 2026-11-22 CW-08 (W-06): a new staleness window only ──
 
 
 async def test_a_new_staleness_window_keeps_the_value_and_its_age(resolver, cache):

@@ -65,7 +65,7 @@ gitleaks_scan() {
   # Same image and flags as the CI `gitleaks` job: full git history + working tree.
   # In a `git worktree`, .git is a file pointing at the main checkout's
   # metadata by absolute path: mount that at the same path, or gitleaks finds
-  # no repository, scans nothing and still says "no leaks found" (Codex
+  # no repository, scans nothing and still says "no leaks found" (independent
   # review 2026-11-22, CW-13). A scan that did not read the history fails.
   local common mounts=(-v "$PWD:/repo:ro") out rc=0
   common="$(git rev-parse --path-format=absolute --git-common-dir)" || return 1
