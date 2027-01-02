@@ -498,27 +498,51 @@ jobs:
         if: always()
         run: docker compose -f compose.demo.yml down -v
 
+  # ── Image: vulnerability gate ─────────────────────────────────────
+  # Every build: fails on a CRITICAL or HIGH vulnerability that has a fix
+  # (scripts/scan_image.sh, Grype pinned by digest). KLOPOT-CVE.md explains
+  # the ones without a fix. The report and the SBOM are kept as artifacts.
+  image:
+    name: image scan (grype)
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t alertd:scan .
+      - run: scripts/scan_image.sh alertd:scan scan-report
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: image-scan
+          path: scan-report/
+
   # ── Publish image to GHCR ─────────────────────────────────────────
-  # After EVERY gate is green. The image is built and loaded locally,
-  # scanned by trivy (fail on fixable HIGH/CRITICAL), and only then pushed.
+  # After EVERY gate is green. The image is built once and pushed without a
+  # tag, scanned (fail on fixable HIGH/CRITICAL), and only then tagged. It
+  # carries its SBOM (SPDX, made by Syft) and a signed provenance attestation.
   #   - a release tag v<version>: :v<version> and :latest (+ :sha-…); the tag
   #     must equal `scripts/version.py tag`, or nothing is pushed. A release
-  #     candidate (v1.3.0-rc.1) gets :v<version> but never :latest
-  #     (docs/RELEASING.md);
+  #     candidate (v1.3.0-rc.1) gets :v<version> but never :latest;
   #   - main: :edge and :sha-… only. A versioned tag is never re-pushed from
   #     main, so :v1.2.3 always names one build (second review, P40).
   publish:
     name: publish image (GHCR)
+    # One at a time across refs: two releases must not race for :latest.
+    concurrency:
+      group: publish-image
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Every gate, the browser e2e and the rule simulation included (RC-08).
-    needs: [smoke, lint, mypy, js-test, e2e, rules-sim, test, test-mysql, openapi, security, demo-smoke]
+    needs: [smoke, lint, mypy, js-test, e2e, rules-sim, test, test-mysql, openapi, security, demo-smoke, image]
     if: >-
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
       && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     permissions:
       contents: read
       packages: write
+      id-token: write       # sign the provenance attestation
+      attestations: write
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
@@ -539,35 +563,43 @@ jobs:
           v=$(python3 scripts/version.py)
           if [[ "$REF" == refs/tags/v* ]]; then
             [ "$REF_NAME" = "v$v" ] || { echo "tag $REF_NAME does not match the version $v" >&2; exit 1; }
-            tags="$IMAGE:v$v,$IMAGE:sha-$SHA"
-            # A release candidate never becomes :latest.
-            python3 scripts/version.py prerelease || tags="$tags,$IMAGE:latest"
+            # A published version is never replaced.
+            if docker buildx imagetools inspect "$IMAGE:v$v" >/dev/null 2>&1; then
+              echo "$IMAGE:v$v is already published" >&2; exit 1
+            fi
+            tags="$IMAGE:v$v $IMAGE:sha-$SHA"
+            # :latest only moves forward: this must be the newest final tag.
+            newest=$(git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/##' \
+              | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+            [ "$newest" != "v$v" ] || tags="$tags $IMAGE:latest"
           else
-            tags="$IMAGE:edge,$IMAGE:sha-$SHA"
+            tags="$IMAGE:edge $IMAGE:sha-$SHA"
           fi
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
           echo "publishing $tags"
-      - name: Build image (load locally for scanning)
+      # One build: pushed by digest, without a tag, then scanned, and only
+      # then named. What users pull is the very artifact that was scanned.
+      - name: Build and push by digest (with SBOM and provenance, no tag yet)
+        id: push
         uses: docker/build-push-action@v7
         with:
           context: .
-          load: true
-          tags: alertd:scan
+          outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
+          provenance: mode=max
+          sbom: generator=docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Scan image (trivy — fail on fixable HIGH/CRITICAL)
-        uses: aquasecurity/trivy-action@v0.36.0
+      - name: Scan that digest (fail on fixable HIGH/CRITICAL)
+        run: scripts/scan_image.sh "ghcr.io/${{ github.repository }}@${{ steps.push.outputs.digest }}"
+      - name: Attest the build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          image-ref: alertd:scan
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
-          trivyignores: .trivyignore
-      - name: Push image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          push: true
-          tags: ${{ steps.ver.outputs.tags }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Name the scanned digest
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+          TAGS: ${{ steps.ver.outputs.tags }}
+        run: scripts/tag_image.sh "$IMAGE@$DIGEST" $TAGS
