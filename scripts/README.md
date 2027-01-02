@@ -20,6 +20,9 @@
 | Script | Purpose |
 |--------|---------|
 | `check.sh` | **Everything CI runs, locally**: ruff, mypy baseline, pytest (SQLite), node tests, OpenAPI + SDK drift, gitleaks; `--mysql` adds the MySQL gate on a throwaway container, `--e2e` the browser tests. |
+| `scan_image.sh` | Vulnerability gate and SBOM for a built image (Grype + Syft, pinned by digest): `scripts/scan_image.sh <image> [report-dir]`; fails on a CRITICAL / HIGH that has a fix. CI runs it on every build; see `KLOPOT-CVE.md`. |
+| `lock_deps.sh` / `check_lock.py` | Regenerate `requirements.lock` (`--upgrade` moves every pin) / fail when it no longer matches `pyproject.toml`. |
+| `image_selfcheck.py` | Run by the `Dockerfile`: every module and compiled extension loads in the trimmed image, or the build fails. |
 | `e2e.sh` | **Browser end-to-end tests** (`tests/e2e/*.e2e.mjs`, Playwright): builds the image, starts a throwaway fresh install (MySQL 8 + app on a free port), runs first login, every page in EN + RO, a phone viewport and the editors. `--no-build`, `--keep`, `E2E_ONLY=<substring>`. |
 | `screenshots.sh` | README screenshots (`docs/screenshots/`) from synthetic data: a throwaway install through `e2e.sh` (`E2E_ONLY=none`, `E2E_AFTER`), a local HTTP sink, `screenshots.mjs` seeds a demo site and shoots the admin UI. |
 | `vapid_keys.py` | Print a VAPID key pair for the Web Push channel; the private key goes into `secrets.env` as `KLOPOT_SECRET_VAPID_PRIVATE` (docs/WEB_PUSH.md). |
