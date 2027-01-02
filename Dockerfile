@@ -44,8 +44,6 @@ FROM ${RUNTIME_IMAGE} AS base
 FROM ${PYTHON_IMAGE} AS rootfs
 COPY --from=base /etc/passwd /etc/group /base-etc/
 RUN set -eu; \
-    # Fixed packages published after the base image was built. \
-    apt-get update -qq; apt-get upgrade -y -qq >/dev/null; \
     lib="$(dirname "$(ldconfig -p | awk '/libffi\.so\.8 /{print $NF; exit}')")"; lib="/usr${lib#/usr}"; \
     mkdir -p "/rootfs$lib" /rootfs/var/lib/dpkg/status.d /rootfs/usr/local/bin \
              /rootfs/usr/local/lib /rootfs/usr/lib /rootfs/etc/ssl /rootfs/home/app; \
@@ -125,6 +123,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 CMD ["gunicorn", "app.main:app", \
      "--worker-class", "app.worker.KlopotWorker", \
      "--workers", "1", \
+     "--worker-tmp-dir", "/dev/shm", \
      "--bind", "0.0.0.0:5090", \
      "--access-logfile", "-", \
      "--error-logfile", "-", \
