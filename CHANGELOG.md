@@ -49,6 +49,8 @@ application fixes have run in production as part of 1.3.0-rc.12.
 
 ### Fixed
 
+- The demo's publisher no longer stops for good when its first message finds
+  the broker still starting.
 - **Two rules that use the same template with the same values no longer hide
   each other's alert.** De-duplication is now per rule.
 - **A stop no longer hangs on a client that keeps a TLS connection open.** It
