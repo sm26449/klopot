@@ -39,7 +39,8 @@
 > born as the alerting service of a home-energy monitoring stack, but nothing
 > in it is domain-specific.
 
-**Release status.** 1.2.0 (2026-11-16) is the current release — ready to
+**Release status.** 1.2.1 (2027-01-02) is the current release: 1.2.0 on a
+minimal, shell-less image ([KLOPOT-CVE.md](KLOPOT-CVE.md)), with a few fixes. 1.2.0 made it ready to
 face the internet: a private-by-default proxy, budgets on every way in, and
 per-key / per-input address and rate limits; several defaults are stricter, so
 read its upgrade notes. 1.1.1 removed the default passwords. 1.1.0, on top of

@@ -6,6 +6,67 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.1] — 2027-01-02
+
+A security release: 1.2.0 on a minimal base image, with the same Python package
+versions, plus fixes already proven in the 1.3 candidates. CRITICAL vulnerabilities go from 4 to 0 and HIGH
+from 46 to 6, none of which has a fix ([KLOPOT-CVE.md](KLOPOT-CVE.md)). The
+API, the configuration, the environment variables and the schema (`0043`) are
+unchanged. Released without a candidate: it is a security fix, and the
+application fixes have run in production as part of 1.3.0-rc.12.
+
+### Upgrade notes
+
+- **The image has no shell.** `docker exec … sh`, a `CMD-SHELL` health check
+  of your own and a derived image's shell-form `RUN` or `#!/bin/sh` script no
+  longer work. Use `python` (`docker compose exec alertd python …` works as
+  before), the exec form, and `#!/opt/venv/bin/python` for a script. There is
+  no `/usr/bin/env` either.
+- **No package manager or pip.** To add something, copy it from a build stage.
+- `/app` and `/opt/venv` belong to root and are read-only to the process. It
+  still runs as `app` (1000:1000) and with any other `--user`.
+- CPython comes without the modules `sqlite3`, `dbm`, `curses`, `readline`,
+  `crypt` and `tkinter`; Klopot uses none of them.
+- **If you start gunicorn with your own arguments**, use
+  `--worker-class app.worker.KlopotWorker` instead of
+  `uvicorn.workers.UvicornWorker` (which still works) to get the stop fix below,
+  and on a read-only root filesystem add `--worker-tmp-dir /dev/shm`.
+
+### Security
+
+- The image is distroless Debian 13 with the official CPython 3.12.16, its
+  bases pinned by digest. Perl, util-linux, PAM, krb5, sqlite and every setuid
+  file are gone.
+- CI scans every build (`scripts/scan_image.sh`, Grype pinned by digest) and
+  fails on a CRITICAL or HIGH vulnerability that has a fix.
+- The published image carries an SBOM (SPDX) and a signed provenance
+  attestation.
+- The backup script passes the database password through the environment, no
+  longer as an argument that `ps` shows.
+- Responses no longer carry a `Server: uvicorn` header.
+
+### Fixed
+
+- **Two rules that use the same template with the same values no longer hide
+  each other's alert.** De-duplication is now per rule.
+- **A stop no longer hangs on a client that keeps a TLS connection open.** It
+  took 30 s and ended in a kill that skipped the application's own shutdown;
+  it now waits 4 s for clients, then shuts down in order.
+- The notifications of an episode that is still open are kept past the
+  retention period: its history stays, and a repeat is not announced again.
+- A delivery held by a channel's rate limit goes out when its slot frees, not
+  at the next 30 s retry.
+- An activity-log batch hit by a database deadlock is retried instead of lost,
+  and a lasting loss is counted.
+- Behind a TLS proxy in `ALERTD_TRUSTED_PROXY_CIDRS`, redirects keep `https`.
+- The restore drill waits for the real MySQL server instead of its first-boot
+  one, and no longer reports a good backup as broken.
+
+### Changed
+
+- Dependencies are installed from `requirements.lock`, with exact versions and
+  hashes — the ones 1.2.0 shipped. `scripts/lock_deps.sh` regenerates it.
+
 ## [1.2.0] — 2026-11-16
 
 Ready to face the internet: the proxy is private by default, every way in is

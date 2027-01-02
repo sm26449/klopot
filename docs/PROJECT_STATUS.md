@@ -1,10 +1,11 @@
-# Project status — 2026-11-16
+# Project status — 2027-01-02
 
-**1.2.0** (2026-11-16) is the current release; `pyproject.toml` and
-`GET /v1/version` say `1.2.0`. The [changelog](../CHANGELOG.md) has its
+**1.2.1** (2027-01-02) is the current release: 1.2.0 on a
+minimal image ([KLOPOT-CVE.md](../KLOPOT-CVE.md)), with fixes from the 1.3 candidates. `pyproject.toml` and
+`GET /v1/version` say `1.2.1`. The [changelog](../CHANGELOG.md) has its
 upgrade notes (private-by-default proxy, inbound tokens required and at least
 32 characters, anonymous health reduced to the status), and builds of later
-commits are grouped there under **Unreleased** (they still report `1.2.0`
+commits are grouped there under **Unreleased** (they still report `1.2.1`
 until the next release). See
 [INTEGRATIONS_ROADMAP.md](INTEGRATIONS_ROADMAP.md) for the remaining
 integrations.
@@ -69,7 +70,7 @@ migration keeps the existing behaviour of keys and inputs.
 This document makes no claim about what any particular installation runs.
 To see what a deployment actually serves, check all three:
 
-- `GET /v1/version` — the application version (stays `1.2.0` for builds of
+- `GET /v1/version` — the application version (stays `1.2.1` for builds of
   later commits until the next release is cut);
 - `docker inspect <container>` — the image and its tag or digest;
 - `SELECT version_num FROM alembic_version` — the applied schema revision

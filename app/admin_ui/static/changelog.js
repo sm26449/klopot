@@ -3,6 +3,14 @@
 // root. English only (release notes are not translated per-line).
 export const CHANGELOG = [
   {
+    version: "1.2.1",
+    items: [
+      "Security release of the image: a minimal, shell-less base with no CRITICAL vulnerability and no HIGH one that has a fix.",
+      "Two rules with the same template and values no longer hide each other's alert; a stop no longer hangs on an open TLS connection.",
+      "docker exec … sh no longer works; docker compose exec alertd python … does — read the upgrade notes.",
+    ],
+  },
+  {
     version: "1.2.0",
     items: [
       "Ready for the internet: the traefik overlay is private by default, and compose.public.yml opens only POST /v1/fire — read the upgrade notes.",
