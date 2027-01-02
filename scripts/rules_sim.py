@@ -40,7 +40,8 @@ api = httpx.Client(base_url=URL, headers={"X-API-Key": KEY}, timeout=20)
 
 # ── Building blocks ────────────────────────────────────────────────
 
-Pub = tuple[str, Any, float]          # topic, payload, seconds to wait after it
+# topic, payload, seconds to wait after it[, retain]
+Pub = tuple[Any, ...]
 
 
 @dataclass
@@ -134,6 +135,43 @@ def silent(name: str, status: str | None = None) -> Callable[[Sim], None]:
             expect(r["eval_status"] == status, f"{name}: eval_status {r['eval_status']!r}, expected {status!r} ({r['last_eval_error']})")
         s.mark(name)
     return check
+
+
+def _throttled_rows(s: Sim, name: str) -> int:
+    return sum(1 for e in s.log(name) if e.get("suppressed_reason") == "throttled")
+
+
+def _stale_edit(s: Sim) -> None:
+    """Raise the heartbeat's stale_after_sec, as on 2026-11-21 (W-06)."""
+    before = api.get("/v1/variables/sim.stalehb").json()
+    expect(before["value_state"] == "fresh", f"sim.stalehb before the edit: {before['value_state']}")
+    r = api.patch("/v1/variables/sim.stalehb", json={"config": {**before["config"], "stale_after_sec": 172800}})
+    expect(r.status_code == 200, f"PATCH sim.stalehb: {r.status_code} {r.text[:200]}")
+    time.sleep(1)
+    after = api.get("/v1/variables/sim.stalehb").json()
+    expect(after["value_state"] == "fresh" and after["last_value"] is True,
+           f"sim.stalehb after the edit: {after['value_state']} {after['last_value']!r} (value dropped)")
+    expect(after["last_value_at"] == before["last_value_at"],
+           f"sim.stalehb arrived at {before['last_value_at']}, now says {after['last_value_at']}")
+
+
+def eventually(check: Callable[[Sim], None], within: float = 15.0) -> Callable[[Sim], None]:
+    """``check`` retried every 0.5 s until it passes or ``within`` seconds are
+    up — for a check that waits on the engine (a tick, a fire), so a slow host
+    makes it later, not wrong. Only for checks that move one way (a count
+    that grows, a fire that comes); a check that stays false is still caught,
+    at the deadline."""
+    def run(s: Sim) -> None:
+        deadline = time.monotonic() + within
+        while True:
+            try:
+                check(s)
+                return
+            except CheckFailed:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.5)
+    return run
 
 
 def both(*checks: Callable[[Sim], None]) -> Callable[[Sim], None]:
@@ -235,13 +273,6 @@ SCENARIOS: list[Scenario] = [
         [Phase([("sim/stale", 9, 0)], fired("sim_stale")),
          Phase([], both(lambda s: time.sleep(1), lambda s: s.mark("sim_stale"))),
          Phase([], silent("sim_stale", "no_data"))],
-    ),
-    Scenario(
-        "heartbeat", "var_age() guard: a heartbeat that stops publishing fires",
-        [mvar("sim.hb", "sim/hb")],
-        [rule("sim_heartbeat", 'var_age("sim.hb") > 8 AND var_age("sim.hb") < 600')],
-        [Phase([("sim/hb", 1, 1.0), ("sim/hb", 1, 1.0), ("sim/hb", 1, 1.0), ("sim/hb", 1, 0)], silent("sim_heartbeat", "ok")),
-         Phase([], fired("sim_heartbeat"))],
     ),
     Scenario(
         "computed", "computed variable (formula over two MQTT values)",
@@ -384,6 +415,34 @@ SCENARIOS: list[Scenario] = [
         templates=[{"type": "sim_leaf", "severity": "warning", "title_template": "Leaf {sim.leaf}", "message_template": "sim", "min_repeat_min": 0}],
     ),
     Scenario(
+        "throttle_reoccurrence",
+        "inside min_repeat a new episode (false → true) is logged as throttled; the same episode still true is not (W-01)",
+        [mvar("sim.thr", "sim/thr")],
+        [rule("sim_throttle_reocc", "sim.thr == 1", template="sim_throttled")],
+        [Phase([("sim/thr", 1, 0)], fired("sim_throttle_reocc")),
+         Phase([], lambda s: expect(_throttled_rows(s, "sim_throttle_reocc") == 1,
+                                    f"sim_throttle_reocc: {_throttled_rows(s, 'sim_throttle_reocc')} throttled rows, expected 1")),
+         # The false value is held 3 s (the rule is evaluated every second):
+         # at 1.5 s a loaded host's engine could miss it, see no new episode
+         # and log nothing (2026-11-22). The second row is then awaited.
+         Phase([("sim/thr", 0, 3.0), ("sim/thr", 1, 0)], eventually(lambda s: expect(
+             _throttled_rows(s, "sim_throttle_reocc") == 2,
+             f"sim_throttle_reocc: new episode left {_throttled_rows(s, 'sim_throttle_reocc')} throttled rows, expected 2"))),
+         Phase([], both(silent("sim_throttle_reocc"), lambda s: expect(
+             _throttled_rows(s, "sim_throttle_reocc") == 2, "sim_throttle_reocc: the same episode logged again")))],
+        templates=[{"type": "sim_throttled", "severity": "warning", "title_template": "Throttled sim",
+                    "message_template": "sim", "min_repeat_min": 10}],
+    ),
+    Scenario(
+        "stale_edit",
+        "a retained heartbeat keeps its value when only its stale_after_sec is edited; no false alert (W-06, CW-08)",
+        [mvar("sim.stalehb", "sim/stalehb", type_="boolean", stale=600, json_path="ok")],
+        [rule("sim_stale_edit", 'var_age("sim.stalehb") > 3600 OR NOT sim.stalehb')],
+        [Phase([("sim/stalehb", {"ok": True}, 0, True)], silent("sim_stale_edit", "ok")),
+         Phase([], both(_stale_edit, lambda s: s.mark("sim_stale_edit"))),
+         Phase([], silent("sim_stale_edit", "ok"))],
+    ),
+    Scenario(
         "auto_disable", "a rule that keeps failing is auto-disabled (threshold 5 in this stack) and announced",
         [mvar("sim.ad", "sim/ad")],
         [rule("sim_auto_disable", "sim.ad / 0 > 1")],
@@ -392,6 +451,17 @@ SCENARIOS: list[Scenario] = [
              expect(s.rule("sim_auto_disable")["enabled"] is False, "sim_auto_disable still enabled"),
              expect(api.get("/v1/log", params={"type": "rule_auto_disabled"}).json()["total"] >= 1,
                     "no rule_auto_disabled notification")))],
+    ),
+    # Last: its fire is awaited (up to 30 s) after every other check of the
+    # phase. The guard is 20 s — the phase-1 check comes ~6 s after the last
+    # beat plus every check before it; with 8 s a loaded host (load ~50 on
+    # 2026-11-22) crossed it before the check and the "silent" phase failed.
+    Scenario(
+        "heartbeat", "var_age() guard: a heartbeat that stops publishing fires",
+        [mvar("sim.hb", "sim/hb")],
+        [rule("sim_heartbeat", 'var_age("sim.hb") > 20 AND var_age("sim.hb") < 600')],
+        [Phase([("sim/hb", 1, 1.0), ("sim/hb", 1, 1.0), ("sim/hb", 1, 1.0), ("sim/hb", 1, 0)], silent("sim_heartbeat", "ok")),
+         Phase([], eventually(fired("sim_heartbeat"), within=30))],
     ),
 ]
 
@@ -435,9 +505,9 @@ def config(scenarios: list[Scenario]) -> dict[str, Any]:
 
 
 def publish_all(client: mqtt.Client, pubs: list[Pub]) -> None:
-    for topic, payload, wait in pubs:
+    for topic, payload, wait, *retain in pubs:
         body = payload if isinstance(payload, str) else json.dumps(payload)
-        client.publish(topic, body, qos=1).wait_for_publish(5)
+        client.publish(topic, body, qos=1, retain=bool(retain and retain[0])).wait_for_publish(5)
         if wait:
             time.sleep(wait)
 

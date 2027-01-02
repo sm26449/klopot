@@ -1227,6 +1227,98 @@
         "title": "ChannelRead",
         "type": "object"
       },
+      "ChannelSummary": {
+        "properties": {
+          "attempt_outcomes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Attempt Outcomes",
+            "type": "object"
+          },
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "by_state": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "By State",
+            "type": "object"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "deliveries": {
+            "title": "Deliveries",
+            "type": "integer"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_error_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error At"
+          },
+          "max_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Ms"
+          },
+          "p95_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95 Ms"
+          },
+          "retried": {
+            "title": "Retried",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "channel",
+          "deliveries",
+          "by_state",
+          "retried",
+          "attempts",
+          "attempt_outcomes",
+          "p95_ms",
+          "max_ms",
+          "last_error",
+          "last_error_at"
+        ],
+        "title": "ChannelSummary",
+        "type": "object"
+      },
       "ChannelUpdate": {
         "properties": {
           "config": {
@@ -1644,6 +1736,95 @@
         "title": "EvalRuleResult",
         "type": "object"
       },
+      "ExpectedSection": {
+        "properties": {
+          "firing_transitions": {
+            "title": "Firing Transitions",
+            "type": "integer"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/FiringWithoutRow"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "outcomes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Outcomes",
+            "type": "object"
+          },
+          "with_notification": {
+            "title": "With Notification",
+            "type": "integer"
+          },
+          "without_notification": {
+            "title": "Without Notification",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "firing_transitions",
+          "with_notification",
+          "without_notification",
+          "outcomes",
+          "missing"
+        ],
+        "title": "ExpectedSection",
+        "type": "object"
+      },
+      "FailedDelivery": {
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "notification_id": {
+            "title": "Notification Id",
+            "type": "string"
+          },
+          "purpose": {
+            "title": "Purpose",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "notification_id",
+          "type",
+          "channel",
+          "purpose",
+          "attempts",
+          "error",
+          "created_at"
+        ],
+        "title": "FailedDelivery",
+        "type": "object"
+      },
       "FailedOperation": {
         "properties": {
           "attempts": {
@@ -1851,6 +2032,35 @@
         "title": "FireResponse",
         "type": "object"
       },
+      "FiringWithoutRow": {
+        "description": "A rule went to ``firing`` and no notification row followed.",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "instance": {
+            "title": "Instance",
+            "type": "string"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rule_id",
+          "rule",
+          "instance",
+          "at"
+        ],
+        "title": "FiringWithoutRow",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1894,7 +2104,7 @@
             "type": "string"
           },
           "version": {
-            "default": "1.3.0-rc.12",
+            "default": "1.4.0-rc.1",
             "title": "Version",
             "type": "string"
           }
@@ -2999,6 +3209,76 @@
         "title": "LogEntryRead",
         "type": "object"
       },
+      "LogTrace": {
+        "properties": {
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/TraceAttempt"
+            },
+            "title": "Attempts",
+            "type": "array"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TraceDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deliveries": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryRead"
+            },
+            "title": "Deliveries",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TraceRule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "$ref": "#/components/schemas/TraceSummary"
+          },
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/TraceEvent"
+            },
+            "title": "Timeline",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "recorded",
+          "summary"
+        ],
+        "title": "LogTrace",
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "password": {
@@ -3073,6 +3353,72 @@
         "title": "MeResponse",
         "type": "object"
       },
+      "NotificationSummary": {
+        "properties": {
+          "by_status": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "By Status",
+            "type": "object"
+          },
+          "by_suppressed_reason": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "By Suppressed Reason",
+            "type": "object"
+          },
+          "dispatch_latency_avg_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispatch Latency Avg Ms"
+          },
+          "dispatch_latency_max_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispatch Latency Max Ms"
+          },
+          "tests": {
+            "title": "Tests",
+            "type": "integer"
+          },
+          "top_suppressed": {
+            "items": {
+              "$ref": "#/components/schemas/SuppressedType"
+            },
+            "title": "Top Suppressed",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "tests",
+          "by_status",
+          "by_suppressed_reason",
+          "top_suppressed",
+          "dispatch_latency_avg_ms",
+          "dispatch_latency_max_ms"
+        ],
+        "title": "NotificationSummary",
+        "type": "object"
+      },
       "OperationsRead": {
         "properties": {
           "mqtt": {
@@ -3121,6 +3467,106 @@
           "recent_failures"
         ],
         "title": "OperationsRead",
+        "type": "object"
+      },
+      "OperationsReport": {
+        "properties": {
+          "expected": {
+            "$ref": "#/components/schemas/ExpectedSection"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "sent": {
+            "$ref": "#/components/schemas/SentSection"
+          },
+          "truncated": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Truncated",
+            "type": "array"
+          },
+          "undelivered": {
+            "$ref": "#/components/schemas/UndeliveredSection"
+          },
+          "window": {
+            "$ref": "#/components/schemas/ReportWindow"
+          }
+        },
+        "required": [
+          "window",
+          "expected",
+          "sent",
+          "undelivered",
+          "notes"
+        ],
+        "title": "OperationsReport",
+        "type": "object"
+      },
+      "Outage": {
+        "description": "An input down, or a rule without data. ``started`` is None when it\nbegan before the window; ``ended`` is None while it still lasts.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "duration_sec": {
+            "title": "Duration Sec",
+            "type": "integer"
+          },
+          "ended": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended"
+          },
+          "instance": {
+            "default": "",
+            "title": "Instance",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "started": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started"
+          }
+        },
+        "required": [
+          "name",
+          "started",
+          "ended",
+          "duration_sec",
+          "detail"
+        ],
+        "title": "Outage",
         "type": "object"
       },
       "PackApply": {
@@ -4393,6 +4839,29 @@
         "title": "ReferencedVar",
         "type": "object"
       },
+      "ReportWindow": {
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "since": {
+            "title": "Since",
+            "type": "string"
+          },
+          "until": {
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "days",
+          "since",
+          "until"
+        ],
+        "title": "ReportWindow",
+        "type": "object"
+      },
       "ResolveIncidentRequest": {
         "properties": {
           "reason": {
@@ -4759,6 +5228,57 @@
           "instance"
         ],
         "title": "RuleInstanceRead",
+        "type": "object"
+      },
+      "RuleNoData": {
+        "description": "The time a rule (or one instance of it) spent in ``no_data``.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "instance": {
+            "default": "",
+            "title": "Instance",
+            "type": "string"
+          },
+          "longest_sec": {
+            "title": "Longest Sec",
+            "type": "integer"
+          },
+          "ongoing": {
+            "title": "Ongoing",
+            "type": "boolean"
+          },
+          "periods": {
+            "title": "Periods",
+            "type": "integer"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "total_sec": {
+            "title": "Total Sec",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rule",
+          "periods",
+          "total_sec",
+          "longest_sec",
+          "ongoing",
+          "detail"
+        ],
+        "title": "RuleNoData",
         "type": "object"
       },
       "RulePreview": {
@@ -5487,6 +6007,26 @@
         "title": "ScheduleUpdate",
         "type": "object"
       },
+      "SentSection": {
+        "properties": {
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/ChannelSummary"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "notifications": {
+            "$ref": "#/components/schemas/NotificationSummary"
+          }
+        },
+        "required": [
+          "notifications",
+          "channels"
+        ],
+        "title": "SentSection",
+        "type": "object"
+      },
       "SessionRead": {
         "properties": {
           "created_at": {
@@ -5900,6 +6440,29 @@
           "cache_size"
         ],
         "title": "StateResponse",
+        "type": "object"
+      },
+      "SuppressedType": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "reason",
+          "count"
+        ],
+        "title": "SuppressedType",
         "type": "object"
       },
       "SystemEventRead": {
@@ -6463,6 +7026,366 @@
         "title": "TestRuleBody",
         "type": "object"
       },
+      "TraceAttempt": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "attempt_no": {
+            "title": "Attempt No",
+            "type": "integer"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "http_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Http Status"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "channel",
+          "attempt_no",
+          "outcome",
+          "duration_ms"
+        ],
+        "title": "TraceAttempt",
+        "type": "object"
+      },
+      "TraceDecision": {
+        "properties": {
+          "channels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "duplicate_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate Of"
+          },
+          "inhibited_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inhibited By"
+          },
+          "routed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Routed",
+            "type": "array"
+          },
+          "steps": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "title": "TraceDecision",
+        "type": "object"
+      },
+      "TraceEvent": {
+        "description": "One step of the timeline: ``kind`` rule | fired | decision | attempt |\nacknowledged | escalated; ``code`` + ``params`` as in the summary.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          }
+        },
+        "required": [
+          "at",
+          "kind",
+          "code"
+        ],
+        "title": "TraceEvent",
+        "type": "object"
+      },
+      "TraceRule": {
+        "properties": {
+          "condition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condition"
+          },
+          "condition_now": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condition Now"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "instance": {
+            "default": "",
+            "title": "Instance",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "persist_n": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Persist N"
+          },
+          "phase": {
+            "default": "firing",
+            "title": "Phase",
+            "type": "string"
+          },
+          "recorded": {
+            "default": true,
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "recovery": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery"
+          },
+          "transitions": {
+            "items": {
+              "$ref": "#/components/schemas/TraceTransition"
+            },
+            "title": "Transitions",
+            "type": "array"
+          },
+          "values": {
+            "additionalProperties": true,
+            "title": "Values",
+            "type": "object"
+          },
+          "values_omitted": {
+            "default": 0,
+            "title": "Values Omitted",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "TraceRule",
+        "type": "object"
+      },
+      "TraceSummary": {
+        "description": "One line on why this alert went (or did not go) out. ``code`` names the\nmessage (the admin UI translates it), ``params`` fills it.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "TraceSummary",
+        "type": "object"
+      },
+      "TraceTransition": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "from_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From State"
+          },
+          "instance": {
+            "default": "",
+            "title": "Instance",
+            "type": "string"
+          },
+          "to_state": {
+            "title": "To State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "to_state"
+        ],
+        "title": "TraceTransition",
+        "type": "object"
+      },
+      "UndeliveredSection": {
+        "properties": {
+          "deliveries_without_attempts": {
+            "title": "Deliveries Without Attempts",
+            "type": "integer"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/FailedDelivery"
+            },
+            "title": "Failed",
+            "type": "array"
+          },
+          "failed_deliveries": {
+            "title": "Failed Deliveries",
+            "type": "integer"
+          },
+          "input_outages": {
+            "items": {
+              "$ref": "#/components/schemas/Outage"
+            },
+            "title": "Input Outages",
+            "type": "array"
+          },
+          "pending_overdue": {
+            "title": "Pending Overdue",
+            "type": "integer"
+          },
+          "rule_no_data": {
+            "items": {
+              "$ref": "#/components/schemas/RuleNoData"
+            },
+            "title": "Rule No Data",
+            "type": "array"
+          }
+        },
+        "required": [
+          "failed_deliveries",
+          "failed",
+          "pending_overdue",
+          "input_outages",
+          "rule_no_data",
+          "deliveries_without_attempts"
+        ],
+        "title": "UndeliveredSection",
+        "type": "object"
+      },
       "UserRead": {
         "properties": {
           "last_login_at": {
@@ -6983,7 +7906,7 @@
             "type": "string"
           },
           "version": {
-            "default": "1.3.0-rc.12",
+            "default": "1.4.0-rc.1",
             "title": "Version",
             "type": "string"
           }
@@ -7004,7 +7927,7 @@
   "info": {
     "description": "Notification microservice \u2014 declarative inputs, rules, templates, channels. See /docs for the full API surface.",
     "title": "alertd",
-    "version": "1.3.0-rc.12"
+    "version": "1.4.0-rc.1"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -10741,6 +11664,55 @@
         "x-required-scope": "ack"
       }
     },
+    "/v1/log/{notif_id}/trace": {
+      "get": {
+        "description": "Everything about one notification on one page (stage C2): a summary code (why it was sent or held, with its parameters), the rule with the values it read and its run-state changes around the fire, each gate's view as recorded when it fired, every delivery and attempt, and a timeline. `recorded: false` for a row from before migration 0047: the rule, the throttle's previous fire and the snooze are then looked up from today's data. docs/API.md \"Alert explanation\".",
+        "operationId": "trace_log_entry_v1_log__notif_id__trace_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "notif_id",
+            "required": true,
+            "schema": {
+              "title": "Notif Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogTrace"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Explain one alert: rule, decision, deliveries, timeline",
+        "tags": [
+          "log"
+        ],
+        "x-required-scope": "read"
+      }
+    },
     "/v1/meta/kinds": {
       "get": {
         "description": "The admin UI builds every typed form from this document. Each field carries name, type, required, secret, default and help; secret fields imply a ``<name>_ref`` env-reference sibling.",
@@ -11296,6 +12268,60 @@
           "push"
         ],
         "x-required-scope": "admin"
+      }
+    },
+    "/v1/reports/operations": {
+      "get": {
+        "description": "Over the last `days` days: rule firing transitions and whether each left a notification row; notifications and per-channel deliveries and attempts; failed deliveries, input outages and rules without data. Read-only; lists are capped at 50 items, counts are not.",
+        "operationId": "operations_report_v1_reports_operations_get",
+        "parameters": [
+          {
+            "description": "Window length, ending now.",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "description": "Window length, ending now.",
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "What should have alerted, what was sent, what stayed undelivered",
+        "tags": [
+          "reports"
+        ],
+        "x-required-scope": "read"
       }
     },
     "/v1/rules": {

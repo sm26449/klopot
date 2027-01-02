@@ -21,6 +21,13 @@ pip install -e ".[dev]"
 >
 > **One command for everything CI runs:** `scripts/check.sh` (add `--mysql`
 > to also run the MySQL gate against a throwaway container).
+>
+> **Dependencies are locked.** The image installs `requirements.lock` — exact
+> versions with hashes — not the ranges in `pyproject.toml`. After changing
+> `[project].dependencies`, run `scripts/lock_deps.sh` (Docker; keeps every
+> other pin) and commit the lock; `scripts/check_lock.py` (in `check.sh` and
+> CI) fails until you do. To move pins forward on purpose:
+> `scripts/lock_deps.sh --upgrade`, then the full gate.
 
 The admin-UI tests also need Node — 24 LTS, as in CI (`.nvmrc`; jsdom 31
 needs 22.22+ or 24.15+, Playwright 1.62+ needs 20+) — `node --test tests/js/*.mjs`; the

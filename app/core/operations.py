@@ -43,6 +43,7 @@ async def snapshot(session: AsyncSession) -> OperationsRead:
     from .engine import get_engine
     from .provider_lifecycle import get_provider_lifecycle_service
     from .schedule_service import get_schedule_service
+    from .supervisor import get_supervisor
     from .telegram_service import get_telegram_service
 
     queues = []
@@ -73,5 +74,6 @@ async def snapshot(session: AsyncSession) -> OperationsRead:
         "engine": get_engine().is_alive(), "delivery": get_delivery_worker().is_alive(),
         "scheduler": get_schedule_service().is_alive(), "telegram": service.is_alive(),
         "lifecycle": get_provider_lifecycle_service().is_alive(),
+        "supervisor": get_supervisor().is_alive(),
     }, telegram=telegram, mqtt=mqtt,
         recent_failures=sorted(failures, key=lambda f: f.created_at, reverse=True)[:20])

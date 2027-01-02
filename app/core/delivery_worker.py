@@ -5,12 +5,20 @@ through the channel manager (so breaker + rate-limit still apply), and
 records the attempt with exponential backoff. On process restart the
 pending rows are simply still in the DB, so the worker resumes them —
 reconciliation needs no special code. Delivery is at-least-once.
+
+It also makes the first attempt of every rule fire (``background_only``):
+the engine only commits the intent and calls :meth:`DeliveryWorker.wake`,
+so a slow channel never holds up rule evaluation (week audit 2026-11-21,
+stage B). Due rows run in one lane per channel — channels in parallel, the
+rows of one channel in order, so a slow SMS never delays a Telegram message
+and a "resolved" never overtakes its "firing" on the same channel.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
+from typing import Any
 
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -35,11 +43,22 @@ class DeliveryWorker:
     """One per process. Started/stopped by the app lifespan."""
 
     _BATCH = 50
+    # Channels sent at the same time; each lane has its own DB session. On
+    # SQLite (one writer, one shared connection in tests) lanes run one by one.
+    MAX_LANES = 8
 
-    def __init__(self, tick_sec: float = 10.0) -> None:
+    def __init__(self, tick_sec: float = 10.0, max_lanes: int | None = None) -> None:
         self._tick_sec = tick_sec
+        self._max_lanes = max_lanes
         self._task: asyncio.Task[None] | None = None
         self._stop_evt = asyncio.Event()
+        self._wake_evt = asyncio.Event()
+
+    def wake(self) -> None:
+        """Run a pass now instead of at the next poll: a delivery became due
+        (a background-only fire was just committed). Safe to call any time;
+        the poll every ``tick_sec`` stays as the safety net."""
+        self._wake_evt.set()
 
     async def start(self) -> None:
         if self._task is not None:
@@ -49,13 +68,19 @@ class DeliveryWorker:
 
     async def stop(self) -> None:
         self._stop_evt.set()
-        if self._task is not None:
-            self._task.cancel()
+        self._wake_evt.set()
+        task, self._task = self._task, None
+        if task is not None:
+            task.cancel()
             try:
-                await self._task
+                await task
             except asyncio.CancelledError:
                 pass
-            self._task = None
+            except Exception:
+                # A task that already died re-raises its exception here. The
+                # stop itself succeeded: say why it died and let the
+                # supervisor start a fresh one (independent review CW-03).
+                logger.exception("delivery worker had died")
 
     def is_alive(self) -> bool:
         """True if the retry worker task started and is still running (F32)."""
@@ -63,12 +88,17 @@ class DeliveryWorker:
 
     async def _run(self) -> None:
         while not self._stop_evt.is_set():
+            # Cleared BEFORE the pass: a wake that arrives during it runs
+            # another pass right after, instead of waiting for the poll.
+            self._wake_evt.clear()
             try:
                 await self.tick()
             except Exception:  # pragma: no cover - never kill the loop
                 logger.exception("delivery worker tick failed")
+            if self._stop_evt.is_set():
+                break
             try:
-                await asyncio.wait_for(self._stop_evt.wait(), timeout=self._tick_sec)
+                await asyncio.wait_for(self._wake_evt.wait(), timeout=self._tick_sec)
             except TimeoutError:
                 pass
 
@@ -160,49 +190,81 @@ class DeliveryWorker:
         # Cache template icons per type across this batch.
         icons: dict[str, str | None] = {}
 
-        # Capture ids up front: we commit/rollback PER delivery below, which
-        # expires the loaded ORM objects, so each row is re-fetched fresh by id.
-        due_ids = [d.id for d in due]
+        # One lane per channel, in due order. Capture ids up front: each row
+        # is committed / rolled back on its own below, which expires the loaded
+        # ORM objects, so each one is re-fetched fresh by id.
+        lanes: dict[str, list[int]] = {}
+        for d in due:
+            lanes.setdefault(d.channel, []).append(d.id)
 
-        processed = 0
-        for delivery_id in due_ids:
-            # Commit (and isolate failures) PER delivery so a crash or one bad
-            # row can't re-send the earlier settled deliveries of the batch on
-            # restart, and a slow send doesn't hold a 50-row transaction open
-            # (audit R05).
+        limit = self._lane_limit(session)
+        if limit <= 1 or len(lanes) == 1:
+            processed = 0
+            for ids in lanes.values():
+                for delivery_id in ids:
+                    processed += await self._run_one(session, delivery_id, mgr, icons, now)
+            return processed
+
+        gate = asyncio.Semaphore(limit)
+
+        async def lane(ids: list[int]) -> int:
+            done = 0
+            async with gate, get_session_factory()() as lane_session:
+                for delivery_id in ids:
+                    done += await self._run_one(lane_session, delivery_id, mgr, icons, now)
+            return done
+
+        results = await asyncio.gather(*(lane(ids) for ids in lanes.values()), return_exceptions=True)
+        for r in results:
+            if isinstance(r, BaseException):
+                logger.error("delivery lane failed: %r", r)
+        return sum(r for r in results if isinstance(r, int))
+
+    def _lane_limit(self, session: AsyncSession) -> int:
+        if self._max_lanes is not None:
+            return self._max_lanes
+        return 1 if session.get_bind().dialect.name == "sqlite" else self.MAX_LANES
+
+    async def _run_one(self, session: AsyncSession, delivery_id: int, mgr: Any,
+                       icons: dict[str, str | None], now: datetime) -> int:
+        """Send one due row in its own transaction; 1 if this worker sent it."""
+        # Commit (and isolate failures) PER delivery so a crash or one bad
+        # row can't re-send the earlier settled deliveries of the batch on
+        # restart, and a slow send doesn't hold a 50-row transaction open
+        # (audit R05).
+        try:
+            if await self._process_one(session, delivery_id, mgr, icons, now):
+                await session.commit()
+                return 1
+            await session.rollback()  # claim lost to another worker
+            return 0
+        except Exception:
+            logger.exception("delivery %s failed; rolling back", delivery_id)
+            await session.rollback()
+            # Record a failed attempt out-of-band so a row that throws every
+            # time (a bug, not a transport failure) eventually exhausts its
+            # retries and goes terminal, instead of being reclaimed and
+            # re-thrown forever with its attempt count frozen (audit C-11).
             try:
-                if await self._process_one(session, delivery_id, mgr, icons, now):
+                d = await session.get(Delivery, delivery_id)
+                # Narrow on a local so mypy doesn't assume d.state is still
+                # pending after apply_attempt mutates it below.
+                was_pending = d is not None and d.state == DeliveryState.pending
+                if d is not None and was_pending:
+                    outbox.apply_attempt(d, ok=False, error="worker exception during delivery")
+                    # If that made the delivery terminal, finish the same
+                    # bookkeeping the normal path does: roll the status onto
+                    # the log and release the dedup/throttle claim, so the log
+                    # doesn't stay 'pending' with the claim held (C-11).
+                    if d.state == DeliveryState.failed:
+                        await self._finalize_terminal(session, d)
                     await session.commit()
-                    processed += 1
                 else:
-                    await session.rollback()  # claim lost to another worker
-            except Exception:
-                logger.exception("delivery %s failed; rolling back", delivery_id)
-                await session.rollback()
-                # Record a failed attempt out-of-band so a row that throws every
-                # time (a bug, not a transport failure) eventually exhausts its
-                # retries and goes terminal, instead of being reclaimed and
-                # re-thrown forever with its attempt count frozen (audit C-11).
-                try:
-                    d = await session.get(Delivery, delivery_id)
-                    # Narrow on a local so mypy doesn't assume d.state is still
-                    # pending after apply_attempt mutates it below.
-                    was_pending = d is not None and d.state == DeliveryState.pending
-                    if d is not None and was_pending:
-                        outbox.apply_attempt(d, ok=False, error="worker exception during delivery")
-                        # If that made the delivery terminal, finish the same
-                        # bookkeeping the normal path does: roll the status onto
-                        # the log and release the dedup/throttle claim, so the log
-                        # doesn't stay 'pending' with the claim held (C-11).
-                        if d.state == DeliveryState.failed:
-                            await self._finalize_terminal(session, d)
-                        await session.commit()
-                    else:
-                        await session.rollback()
-                except Exception:
-                    logger.exception("delivery %s: could not record exception attempt", delivery_id)
                     await session.rollback()
-        return processed
+            except Exception:
+                logger.exception("delivery %s: could not record exception attempt", delivery_id)
+                await session.rollback()
+            return 0
 
     async def _finalize_terminal(self, session: AsyncSession, d: Delivery) -> None:
         """Roll a just-failed delivery's status onto its log and release its

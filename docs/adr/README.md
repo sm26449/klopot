@@ -13,6 +13,8 @@ decision that changes course gets a new ADR that supersedes the old one.
 | [0003](0003-kurier-watchdog.md) | Kurier watches Klopot: the `kurier` SMS provider and its watchdog ping | Accepted |
 | [0004](0004-rule-history-functions.md) | History functions in rule expressions | Accepted |
 | [0005](0005-parametric-rules.md) | Parametric rules: one rule, one instance per value | Accepted |
+| [0006](0006-delivery-off-the-engine-and-a-supervisor.md) | Delivery off the rule engine's path, and a supervisor | Accepted |
+| [0007](0007-one-active-instance-per-database.md) | One active instance per database | Accepted |
 
 ## Format
 

@@ -116,12 +116,22 @@ key with `read`, or a signed-in user) also gets the `version`, the
 `components` map and `docs_enabled` — the components name hosts, inputs and
 error texts, so an anonymous caller does not see them. `/v1/health/ready`
 returns the same body for the same caller, with HTTP 503 on an essential
-outage — use it as a readiness probe. A rule engine whose task is alive but
+outage — use it as a readiness probe. Essential: `database`, `instance`, and
+the components the supervisor keeps alive — `input_manager`, `engine`,
+`scheduler`, `delivery` (since 1.4; one list, `app/core/supervisor.py`). One
+the supervisor could not start or gave up is `down` with `code:
+component_start_failed` / `component_gave_up`. A rule engine whose task is alive but
 stuck — its loop has not come round for 180 s, so no rule is being evaluated
 — is `degraded` (`code: engine_stalled`), not `down`: readiness stays 200,
 because the container healthcheck probes it and an unhealthy container drops
 out of a proxy's routing (taking `/v1/fire` and the UI with it). The Kurier
-watchdog reports it ([OPERATIONS](OPERATIONS.md#kurier-watchdog)). Use `/v1/version` for a cheap liveness
+watchdog reports it ([OPERATIONS](OPERATIONS.md#kurier-watchdog)). A **standby** — another instance
+holds the database's instance lock ([DEPLOY](DEPLOY.md), since 1.4) — reports
+`instance: down` (`code: instance_standby`) and readiness 503: it evaluates no
+rule and sends nothing in the background. A change to inputs, variables or
+rules, a config import, a pack install or an incident's manual resolve sent to
+a standby answers **503** with `detail.code = "instance_standby"`: send it to
+the active instance. Use `/v1/version` for a cheap liveness
 probe that never touches MySQL/MQTT.
 
 ```json
@@ -150,6 +160,93 @@ curl -H "X-API-Key: $KEY" https://host/v1/metrics     # Prometheus exposition fo
 Exposes `alertd_fires_total`, `alertd_dispatch_latency_ms`,
 `alertd_dispatch_failures_total`, `alertd_rule_eval_duration_ms`, queue-age
 gauges, `klopot_activity_dropped_total`, and more.
+
+### Alert explanation — `GET /v1/log/{id}/trace` (scope `read`)
+
+Since 1.4: why one notification was sent or held, on one page. When an alert
+fires the dispatcher records its decision on the row (`notifications_log.explain`):
+
+- **`decision.steps`** — each gate it went through, in order, with what it saw
+  (the first deny ends the list):
+  `snooze` (`snooze`: id, scope, target, until, reason) ·
+  `channel_snooze` (`removed`: channels) ·
+  `silencing` (`skipped`: an administrator's test fire) ·
+  `throttle` (`last_fired_at`, `min_repeat_min`, `free_at`; or `reserved_by`
+  when a concurrent fire took the slot) ·
+  `delivery_gate` (`variable`, `value`, `min`) ·
+  `quiet_hours` (`removed`: `{channel, window, by: template | channel | both}` —
+  only the windows in force at that moment; with `both`, `window` names the two) ·
+  `channels` (none left; `routed`) · `enabled` (template disabled).
+  Each has `ok`. `decision.routed` / `decision.channels` are the channels the
+  template routes to and the ones kept; `inhibited_by`, `duplicate_of` when set.
+- **`rule`** (a rule fire) — name, instance, the condition when it fired and
+  `condition_now` if it changed since, `persist_n`, and every variable the
+  condition (and, for an incident rule, its `recovery` expression) reads —
+  also through `var_age("…")` / `has("…")` — with `value`, `age_sec` and
+  `state` (`fresh` / `stale` / `missing`), as they were **when the rule was
+  evaluated**. At most 20 variables (`values_omitted` counts the rest), text
+  at most 200 characters. `phase`: `firing`, or `recovery` for a recovery
+  notice. `recorded: false` when the rule was not recorded with the row
+  (then name, condition and values are today's rule and the alert's context,
+  bounded the same way; a row with a recorded decision then carries the note
+  `rule_reconstructed`). `transitions`: the rule's run-state changes, five on
+  each side of the fire.
+- **`summary`** — `code` and `params`: `sent` / `partial` / `failed` /
+  `pending` (`channels`, `failed`, `muted`: channels left out by quiet hours or
+  a channel snooze), `throttled`, `snoozed`, `snoozed_channels`, `below_gate`,
+  `quiet_hours`, `no_route`, `gated`, `inhibited`, `duplicate`, `disabled`,
+  `unknown_type`, `suppressed`.
+- **`deliveries`**, **`attempts`** and a **`timeline`** of
+  all of it (`kind`: `rule`, `fired`, `decision`, `attempt`, `escalated`,
+  `acknowledged`).
+
+Every URL in an error, a transition detail or the summary's parameters is
+reduced to `scheme://host/…` — a webhook token can sit in the path — also for
+rows stored before an adapter scrubbed its errors. An `unknown_type` row
+records the rule that fired it (`explain.unknown_type`).
+
+A row from before migration 0047 has `recorded: false` and the note
+`reconstructed`: the rule, the throttle's previous sent fire and the snooze in
+force at the time are looked up from today's data, which may have changed.
+
+### Operations report — `GET /v1/reports/operations?days=7` (scope `read`)
+
+Three questions over the last `days` days (1–90, default 7), from the database
+only — no in-memory counters, so a restart loses nothing:
+
+1. **What should have alerted** (`expected`): every rule transition to
+   `firing`, matched to the notification row written with it (same rule,
+   2 s before to 60 s after; also the same instance — the one recorded with
+   the row since 1.4, whatever the rule's `for_each` is today, else the
+   parameter in the row's context). Each row is matched to one firing at most,
+   so two firings and one row leave one in `missing`. `outcomes` counts the
+   matched rows by delivery status or suppression reason; `missing` lists
+   firings with no row. The match is by time, not by an id carried from the
+   transition to the row, so a row 2–60 s off its firing is a heuristic call.
+2. **What was sent** (`sent`): notifications by status and suppression reason,
+   the ten most suppressed types, dispatch latency; per channel the deliveries
+   by state, how many needed a retry, attempt outcomes, p95 / max attempt
+   duration and the last error. Channel tests are left out.
+3. **What stayed undelivered, or had no data** (`undelivered`): failed
+   deliveries, overdue pending ones, settled deliveries without an attempt row
+   (the activity log lost a batch), input outages paired from the input events
+   — each input's last event before the window opens the pairing, so an outage
+   that began earlier is listed with its real `started` and its
+   `duration_sec` counted inside the window (`started` null = began at an
+   unknown time, before what is kept; `ended` null = still down) and,
+   per rule (and instance), the time spent in `no_data`: periods, total,
+   longest, whether it still lasts and the latest reason — most time first, so
+   a rule that has had no data for days is not hidden behind the one-tick gap
+   every restart leaves.
+
+Lists are capped at 50 (the longest outages first), counts are not. At most
+200 000 rows are read per query: a section that hit that is named in
+`truncated` (its matches, outages and percentiles cover the oldest rows only;
+the totals stay exact SQL counts) and in `notes`. `notes` also says what the
+window cannot cover: older than `ALERTD_LOG_RETENTION_DAYS`, or before rule
+run states / input events / delivery attempts were recorded. As Markdown, with
+exit code 1 when something was missed or failed, or a section was truncated:
+`KLOPOT_API_KEY_FILE=… scripts/ops_report.py --days 7`.
 
 ---
 

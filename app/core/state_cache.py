@@ -16,7 +16,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from collections.abc import Set as AbstractSet
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -218,6 +218,19 @@ class StateCache:
                 await fn(name, snap)
             except Exception:  # pragma: no cover — never break write path
                 logger.exception("Subscriber raised; ignoring")
+
+    def restale(self, name: str, stale_after_sec: float | None) -> bool:
+        """Give a direct value a new staleness window, keeping its value and
+        the time it arrived: only the variable's ``stale_after_sec`` changed
+        (independent review 2026-11-22, CW-08). Its deadline is ``ts`` + the new
+        window, as when it was set. False when nothing is cached."""
+        snap = self._values.get(name)
+        if snap is None:
+            return False
+        self._values[name] = replace(
+            snap, stale_after_sec=stale_after_sec,
+            expires_at=None if stale_after_sec is None else snap.ts + stale_after_sec)
+        return True
 
     # ── Reset (tests / admin reload) ────────────────────────────────
 

@@ -24,15 +24,16 @@ def test_overall_is_worst_status():
 def test_essential_down_only_flags_essentials():
     comps = {
         "database": _c("ok"), "engine": _c("down"),
-        "delivery": _c("ok"), "scheduler": _c("down"),  # not essential
+        "delivery": _c("ok"), "outbox": _c("down"),  # not essential
         "mqtt": _c("down"),  # not essential
     }
     assert _essential_down(comps) == ["engine"]
 
 
 def test_essential_down_empty_when_all_essentials_ok():
+    # The scheduler became essential in 1.4 (independent review CW-09).
     comps = {"database": _c("ok"), "engine": _c("ok"), "delivery": _c("ok"),
-             "mqtt": _c("down"), "scheduler": _c("down")}
+             "scheduler": _c("ok"), "mqtt": _c("down"), "outbox": _c("down")}
     assert _essential_down(comps) == []
 
 

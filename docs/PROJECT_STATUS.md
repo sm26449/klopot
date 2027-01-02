@@ -1,13 +1,14 @@
-# Project status — 2026-11-16
+# Project status — 2027-01-02
 
-**1.2.0** (2026-11-16) is the current release. The
+**1.2.1** (2027-01-02) is the current release: 1.2.0 on a minimal image
+([KLOPOT-CVE.md](../KLOPOT-CVE.md)), with fixes from the 1.3 candidates. The
 [changelog](../CHANGELOG.md) has its upgrade notes (private-by-default proxy,
 inbound tokens required and at least 32 characters, anonymous health reduced
 to the status). Work since then is grouped there under **Unreleased** and
 ships as release candidates of the next version: each candidate sets its
 version with `scripts/version.py` ([RELEASING.md](RELEASING.md)), so builds
-of `main` now report `1.3.0-rc.N` (`pyproject.toml` writes it `1.3.0rcN`),
-not `1.2.0`. This page gets its next section at the final release. See
+of `main` now report `1.4.0-rc.N` (`pyproject.toml` writes it `1.4.0rcN`),
+not `1.2.1`. This page gets its next section at the final release. See
 [INTEGRATIONS_ROADMAP.md](INTEGRATIONS_ROADMAP.md) for the remaining
 integrations.
 

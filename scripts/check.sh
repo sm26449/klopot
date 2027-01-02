@@ -63,8 +63,21 @@ open('$tmp', 'a').write('\n')
 
 gitleaks_scan() {
   # Same image and flags as the CI `gitleaks` job: full git history + working tree.
-  docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.21.2 \
-    detect --source /repo --config /repo/.gitleaks.toml --redact --no-banner
+  # In a `git worktree`, .git is a file pointing at the main checkout's
+  # metadata by absolute path: mount that at the same path, or gitleaks finds
+  # no repository, scans nothing and still says "no leaks found" (independent
+  # review 2026-11-22, CW-13). A scan that did not read the history fails.
+  local common mounts=(-v "$PWD:/repo:ro") out rc=0
+  common="$(git rev-parse --path-format=absolute --git-common-dir)" || return 1
+  case "$common" in "$PWD"/*) ;; *) mounts+=(-v "$common:$common:ro") ;; esac
+  out="$(docker run --rm "${mounts[@]}" zricethezav/gitleaks:v8.21.2 \
+    detect --source /repo --config /repo/.gitleaks.toml --redact --no-banner 2>&1)" || rc=$?
+  printf '%s\n' "$out"
+  if printf '%s' "$out" | command grep -qE "not a git repository|failed to scan Git repository"; then
+    echo "gitleaks did not read the git history — not a valid scan"; return 1
+  fi
+  printf '%s' "$out" | command grep -qE "[0-9]+ commits scanned" || { echo "gitleaks: no commits scanned"; return 1; }
+  return "$rc"
 }
 
 mysql_gate() {
@@ -91,6 +104,7 @@ mysql_gate() {
 }
 
 step "ruff" "$PY" -m ruff check app scripts
+step "dependency lock" "$PY" scripts/check_lock.py
 if [ "$FAST" = 0 ]; then step "mypy (baseline)" mypy_baseline; fi
 step "pytest (SQLite)" env ALERTD_MQTT_HOST="" "$PY" -m pytest -q -p no:cacheprovider -m "not mysql"
 if [ "$FAST" = 0 ]; then

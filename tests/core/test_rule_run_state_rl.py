@@ -1,7 +1,9 @@
 """Rules review, stage 3: run-state history (RL-32) and "what if" validate (RL-31)."""
 from __future__ import annotations
 
-from sqlalchemy import select
+from datetime import datetime
+
+from sqlalchemy import select, update
 
 from app.core.engine import RuleEngine
 from app.core.state_cache import StateCache
@@ -81,8 +83,14 @@ async def test_an_incident_stays_firing_inside_the_hysteresis_band(db_engine, db
 async def test_the_engine_bookkeeping_does_not_touch_updated_at(db_engine, db_session, make_rule, make_template):
     cache = await _cache(a__x=50)
     engine, rid = await _setup(db_session, make_rule, make_template, cache, condition_expr="a.x > 10")
-    before = (await db_session.execute(select(Rule.updated_at).where(Rule.id == rid))).scalar_one()
-    await engine._eval_rule(engine._rules[rid], now=0.0)
+    # An old stamp, so any bump shows — not only one that crosses a second
+    # (the fire path's last_fired_at / fire_count writes bumped it: week audit
+    # 2026-11-21, flaky in the MySQL gate).
+    before = datetime(2020, 1, 1)
+    await db_session.execute(update(Rule).where(Rule.id == rid).values(updated_at=before))
+    await db_session.commit()
+    await engine._eval_rule(engine._rules[rid], now=0.0)   # fires: last_fired_at, fire_count
+    await engine._flush_touches()                          # last_evaluated_at
     await fresh(db_session)
     after = (await db_session.execute(select(Rule.updated_at, Rule.run_state).where(Rule.id == rid))).one()
     assert after == (before, "firing")

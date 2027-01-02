@@ -3,7 +3,9 @@
 import { html, useState, useEffect, useCallback } from "../lib/h.js";
 import { api } from "../lib/api.js";
 import { toast } from "../lib/toast.js";
-import { Spinner, ErrorState } from "../lib/ui.js";
+import { AckButton, Spinner, ErrorState } from "../lib/ui.js";
+import { useRowBusy } from "../lib/action.js";
+import { useLiveRefresh } from "../lib/live.js";
 import { fmtDateTime, fmtRelative } from "../lib/format.js";
 import { t } from "../lib/i18n.js";
 import { sevLabel, statusLabel, reasonLabel, componentLabel, healthDetail } from "../lib/labels.js";
@@ -21,6 +23,7 @@ export function DashboardView({ health, healthError, refreshHealth, user }) {
   const [inv, setInv] = useState(null);
   const [criticals, setCriticals] = useState(null);
   const [snoozes, setSnoozes] = useState(null);
+  const [acking, runAck] = useRowBusy();
   // Each panel loads independently with its own error + retry, so one failing
   // endpoint no longer leaves the whole dashboard stuck (audit UX-006).
   const [errStats, setErrStats] = useState(null);
@@ -28,9 +31,9 @@ export function DashboardView({ health, healthError, refreshHealth, user }) {
   const [errCrit, setErrCrit] = useState(null);
   const [errSnz, setErrSnz] = useState(null);
 
-  const loadStats = useCallback(async () => {
-    setErrStats(null);
-    try { setStats(await api.get("/v1/log/stats", { window: "24h" })); } catch (e) { setErrStats(e); }
+  const loadStats = useCallback(async (quiet) => {
+    if (quiet !== true) setErrStats(null);
+    try { setStats(await api.get("/v1/log/stats", { window: "24h" })); } catch (e) { if (quiet !== true) setErrStats(e); }
   }, []);
   const loadInv = useCallback(async () => {
     setErrInv(null);
@@ -45,27 +48,56 @@ export function DashboardView({ health, healthError, refreshHealth, user }) {
       setInv({ rulesT, rulesEn, rulesErr, tmpl, chan, inp, sched });
     } catch (e) { setErrInv(e); }
   }, []);
-  const loadCriticals = useCallback(async () => {
-    setErrCrit(null);
-    try { setCriticals((await api.get("/v1/log", { severity: "critical", acknowledged: "false", suppressed: "false", limit: 8 })).items); }
-    catch (e) { setErrCrit(e); }
+  const loadCriticals = useCallback(async (quiet) => {
+    if (quiet !== true) setErrCrit(null);
+    try { setCriticals(await api.get("/v1/log", { severity: "critical", acknowledged: "false", suppressed: "false", limit: 8 })); }
+    catch (e) { if (quiet !== true) setErrCrit(e); }
   }, []);
-  const loadSnoozes = useCallback(async () => {
-    setErrSnz(null);
-    try { setSnoozes((await api.get("/v1/snooze", { active: "true", limit: 50 })).items); } catch (e) { setErrSnz(e); }
+  const loadSnoozes = useCallback(async (quiet) => {
+    if (quiet !== true) setErrSnz(null);
+    try { setSnoozes((await api.get("/v1/snooze", { active: "true", limit: 50 })).items); } catch (e) { if (quiet !== true) setErrSnz(e); }
   }, []);
   const load = useCallback(() => { loadStats(); loadInv(); loadCriticals(); loadSnoozes(); },
     [loadStats, loadInv, loadCriticals, loadSnoozes]);
 
   useEffect(() => { load(); }, [load]);
+  // What changes by itself stays current; a failed background refresh keeps
+  // the last good data. The inventory changes only when someone edits it.
+  useLiveRefresh(() => Promise.all([loadStats(true), loadCriticals(true), loadSnoozes(true)]));
 
-  async function ack(id) {
-    try { await api.post(`/v1/log/${encodeURIComponent(id)}/ack`); toast.ok(t("dashboard.acknowledged")); loadCriticals(); loadStats(); }
-    catch (e) { toast.error(e); }
-  }
+  const ack = (id) => runAck(id, async () => {
+    try {
+      await api.post(`/v1/log/${encodeURIComponent(id)}/ack`);
+      toast.ok(t("dashboard.acknowledged"));
+      await Promise.all([loadCriticals(true), loadStats(true)]);
+      return true;
+    } catch (e) { toast.error(e); return false; }
+  });
 
-  const comps = health?.components || {};
+  // Parts that are fine fold into one line; a part in trouble is always shown.
+  const comps = Object.entries(health?.components || {});
+  const troubled = comps.filter(([, c]) => c.status !== "ok");
+  const fine = comps.filter(([, c]) => c.status === "ok");
+  const component = ([name, c]) => html`
+    <dt key=${name}>${componentLabel(name)}</dt>
+    <dd><span class="badge ${c.status}">${statusLabel(c.status)}</span>${healthDetail(c) ? html` <span class="muted small">${healthDetail(c)}</span>` : null}</dd>`;
   const maint = (snoozes || []).find((s) => s.target === "*");
+
+  // Something critical waits for a person: it comes first, before any number.
+  const urgent = criticals?.items.length > 0;
+  const criticalsCard = html`<div class=${"card crit-card" + (urgent ? " urgent" : "")} key="criticals">
+    <h2>${t("dashboard.unackedCriticals")} <span class="muted small">${t("dashboard.allTime")}</span></h2>
+    ${errCrit ? html`<${ErrorState} error=${errCrit} onRetry=${loadCriticals} />` : criticals === null ? html`<${Spinner} />` : !urgent
+      ? html`<p class="muted">${t("dashboard.noneAllClear")}</p>`
+      : html`<ul class="crit-list">${criticals.items.map((r) => html`<li key=${r.id}>
+          <div class="crit-main">
+            <a href=${`#/log?id=${encodeURIComponent(r.id)}`}>${r.title}</a>
+            <div class="small muted"><span title=${fmtDateTime(r.fired_at)}>${fmtRelative(r.fired_at)}</span> · <span class="mono">${r.type}</span></div>
+          </div>
+          <${AckButton} busy=${acking.has(r.id)} onClick=${() => ack(r.id)} label=${t("dashboard.ack")} />
+        </li>`)}</ul>
+        ${criticals.total > criticals.items.length ? html`<p class="crit-all"><a href="#/log?severity=critical&ack=unacked">${t("dashboard.allCriticals", { total: criticals.total })}</a></p>` : null}`}
+  </div>`;
 
   return html`<div>
     <div class="page-head">
@@ -79,6 +111,8 @@ export function DashboardView({ health, healthError, refreshHealth, user }) {
     <!-- An unfinished install shows what is left to do (the setup guide's
          checklist) instead of a misleading all-zero "all clear" (audit UX-023). -->
     <${SetupCard} user=${user} />
+
+    ${urgent ? criticalsCard : null}
 
     <!-- Stat tiles -->
     <div class="tiles">
@@ -97,10 +131,10 @@ export function DashboardView({ health, healthError, refreshHealth, user }) {
         ${health ? html`<dl class="kv">
           <dt>${t("dashboard.status")}</dt><dd><span class="badge ${health.status}">${statusLabel(health.status)}</span></dd>
           <dt>${t("dashboard.version")}</dt><dd class="mono">${health.version}</dd>
-          ${Object.entries(comps).map(([name, c]) => html`
-            <dt key=${name}>${componentLabel(name)}</dt>
-            <dd><span class="badge ${c.status}">${statusLabel(c.status)}</span>${healthDetail(c) ? html` <span class="muted small">${healthDetail(c)}</span>` : null}</dd>`)}
-        </dl>` : healthError ? html`<${ErrorState} error=${healthError} onRetry=${refreshHealth} />` : html`<${Spinner} />`}
+          ${troubled.map(component)}
+        </dl>
+        ${fine.length ? html`<details class="fine"><summary>${t(troubled.length ? "dashboard.othersFine" : "dashboard.allFine", { n: fine.length })}</summary>
+          <dl class="kv">${fine.map(component)}</dl></details>` : null}` : healthError ? html`<${ErrorState} error=${healthError} onRetry=${refreshHealth} />` : html`<${Spinner} />`}
       </div>
 
       <!-- Inventory -->
@@ -129,19 +163,7 @@ export function DashboardView({ health, healthError, refreshHealth, user }) {
         ` : html`<${Spinner} />`}
       </div>
 
-      <!-- Unacked criticals -->
-      <div class="card">
-        <h2>${t("dashboard.unackedCriticals")} <span class="muted small">${t("dashboard.allTime")}</span></h2>
-        ${errCrit ? html`<${ErrorState} error=${errCrit} onRetry=${loadCriticals} />` : criticals === null ? html`<${Spinner} />` : criticals.length === 0
-          ? html`<p class="muted">${t("dashboard.noneAllClear")}</p>`
-          : html`<ul class="crit-list">${criticals.map((r) => html`<li key=${r.id}>
-              <div class="crit-main">
-                <a href=${`#/log?search=${encodeURIComponent(r.type)}`}>${r.title}</a>
-                <div class="small muted"><span title=${fmtDateTime(r.fired_at)}>${fmtRelative(r.fired_at)}</span> · <span class="mono">${r.type}</span></div>
-              </div>
-              <button class="btn sm" onClick=${() => ack(r.id)}>${t("dashboard.ack")}</button>
-            </li>`)}</ul>`}
-      </div>
+      ${urgent ? null : criticalsCard}
 
       <!-- Active snoozes -->
       <div class="card">

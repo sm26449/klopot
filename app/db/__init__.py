@@ -17,6 +17,8 @@ from .session import (
     get_session,
     get_session_factory,
     init_engine,
+    is_transient_lock_error,
+    mysql_error_code,
 )
 
 __all__ = [
@@ -26,4 +28,6 @@ __all__ = [
     "get_session",
     "get_session_factory",
     "init_engine",
+    "is_transient_lock_error",
+    "mysql_error_code",
 ]

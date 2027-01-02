@@ -31,11 +31,12 @@ before touching `app/admin_ui/static/`.
 | `lib/api.js` | `api.get/post/patch/put/del`, error normalisation (`ApiError`), events |
 | `lib/router.js` | Hash router (`#/rules/42?x=y` → path, params, query), nav guard, `useUrlFilters` |
 | `lib/loader.js` | `useLoader` — debounced, abortable list loads with `error` (A28, UX-006) |
-| `lib/ui.js` | `Drawer`, `Modal`, `ConfirmModal`, `DangerConfirm`, `Spinner`, `Empty`, `ErrorState`, `StaleBanner`, `ListMeta`, `Pager`, `KindHelp`, `DraftBanner`, `useDirty`, `LiveStatus` |
+| `lib/ui.js` | `Drawer`, `Modal`, `ConfirmModal`, `DangerConfirm`, `Spinner`, `Empty`, `ErrorState`, `StaleBanner`, `ListMeta`, `Pager`, `FilterBar`, `AckButton`, `KindHelp`, `DraftBanner`, `useDirty`, `LiveStatus` |
 | `lib/dialog.js` | Dialog stack: focus move/trap/return and top-only Escape (`useDialog`) |
 | `lib/form.js` | Fields generated from `/v1/meta/kinds`, server 422 → per-field errors, `TagInput`, secrets |
 | `lib/draft.js` | Unsaved-draft recovery after a session expiry (UX-007) |
-| `lib/action.js` | `useGuard` — one-at-a-time side-effect buttons (UX-016) |
+| `lib/action.js` | `useGuard` — one-at-a-time side-effect buttons (UX-016); `useRowBusy` — Ack buttons in a list |
+| `lib/live.js` | `useLiveRefresh` — keeps a page current without a Refresh click |
 | `lib/select_guard.js` | Ignore out-of-order detail responses (V12) |
 | `lib/coalesce.js` | Trailing coalesced trigger for live feeds (UX-012) |
 | `lib/ws.js` | Reconnecting WebSocket for `/v1/stream/*` |
@@ -61,7 +62,7 @@ before touching `app/admin_ui/static/`.
 | Route | View | Purpose | Main API |
 |-------|------|---------|----------|
 | `#/dashboard` | `dashboard.js` | Health, inventory counts, recent alerts, links into filtered lists | `/v1/health` (polled by the shell, `lib/api.js`), `/v1/log/stats`, list totals |
-| `#/log` | `log.js` | Notification history, detail drawer, ack, live tail | `/v1/log`, `/v1/stream/notifications` |
+| `#/log` | `log.js`, `log_trace.js` | Notification history, detail drawer with the alert explanation, ack, live tail; `#/log?id=<id>` opens one alert | `/v1/log`, `/v1/log/{id}/trace`, `/v1/stream/notifications` |
 | `#/incidents` | `incidents.js` | Active / resolved episodes — from rules, `/v1/fire` idempotency keys and Alertmanager (the drawer shows the source instead of a rule link); ack, resolve | `/v1/incidents` |
 | `#/snooze` | `snooze.js` | Mutes and maintenance windows | `/v1/snooze` |
 | `#/templates` | `templates.js` | Templates grouped by category; editor with icon palette, live preview, routing, test fire | `/v1/templates`, `/v1/templates/{type}/channels` |
@@ -264,6 +265,23 @@ Templates, Rules and Variables have an **Actions** menu (`lib/transfer.js`):
   `InputPayloads` shows the last requests an inbound input received. Bodies
   render only when the server sent them (it strips them for read-only keys).
 
+### Alert explanation (Log drawer, since 1.4)
+
+`views/log_trace.js` (`AlertExplanation`) renders `GET /v1/log/{id}/trace` at
+the top of the Log drawer: **In short** — one sentence from the summary code
+(`trace.summary.<code>`, a newer server's unknown code falls back to
+`trace.summary.other`), the rule with the condition when it fired (and now,
+when changed) and a table of the values it read with age and fresh / stale /
+missing, the decision (routed and kept channels, each gate's step,
+`trace.step.<gate>`), the timeline, and a link `#/log?id=<id>` to share. A row
+recorded before 1.4 says it was reconstructed; a rule rebuilt from today's
+data (`rule.recorded: false`), a recovery notice (`phase`, the recovery
+condition) and variables beyond the 20 recorded (`values_omitted`) are said
+so. A 200 answer that is not a trace of this id is shown as an error with
+retry, never as an endless spinner. Params are formatted in
+`summaryText` / `stepText` (times, lists, removed channels) so the catalogs
+hold plain `{placeholders}`.
+
 ### Packs page
 
 - Catalog cards (`GET /v1/packs`) with name / description in the UI language
@@ -313,6 +331,26 @@ const [data, loading, reload, error] = useLoader((signal) => api.get("/v1/rules"
   "there is nothing". A view's own main list shows `ErrorState` instead.
 - Server-side filters for anything an API user would also want; client-side
   only for presentation (grouping, collapse).
+
+### Acting on what waits (since 1.4)
+
+- **Urgent first.** On the dashboard the unacknowledged criticals come before
+  any number while there are some; parts that are fine fold into one line, a
+  part in trouble is always shown.
+- **Current by itself.** `lib/live.js` `useLiveRefresh(reload)`: on a fire, a
+  reconnect, when the tab is shown, and once a minute. A failed background
+  refresh keeps the last good data.
+- **Answer the press at once.** Ack in a row is `AckButton` + `useRowBusy`
+  (`lib/action.js`): disabled with ✓ before the server replies, one request
+  per row, given back if it fails (`fn` returns `false`).
+- **Actions stay in sight.** A drawer's main actions go in `footer`, which does
+  not scroll. Something that can be undone offers it in place (snooze → Undo).
+- **Filters** are a `FilterBar`: on a phone they fold behind one button with
+  the number in use; `search` stays visible.
+- **Menu groups** fold (`alertd.navClosed` in localStorage); System starts
+  folded, and the group of the current page is always open.
+- **Motion** is 140 ms and only on what a press opened or changed
+  (`ease-open`); `prefers-reduced-motion` turns it off.
 
 ### Empty lists
 

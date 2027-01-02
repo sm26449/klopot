@@ -840,6 +840,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/log/{notif_id}/trace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Explain one alert: rule, decision, deliveries, timeline
+         * @description Everything about one notification on one page (stage C2): a summary code (why it was sent or held, with its parameters), the rule with the values it read and its run-state changes around the fire, each gate's view as recorded when it fired, every delivery and attempt, and a timeline. `recorded: false` for a row from before migration 0047: the rule, the throttle's previous fire and the snooze are then looked up from today's data. docs/API.md "Alert explanation".
+         */
+        get: operations["trace_log_entry_v1_log__notif_id__trace_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/meta/kinds": {
         parameters: {
             query?: never;
@@ -1055,6 +1075,26 @@ export interface paths {
         put?: never;
         /** Send a test to one device */
         post: operations["test_subscription_v1_push_subscriptions__sub_id__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/operations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What should have alerted, what was sent, what stayed undelivered
+         * @description Over the last `days` days: rule firing transitions and whether each left a notification row; notifications and per-channel deliveries and attempts; failed deliveries, input outages and rules without data. Read-only; lists are capped at 50 items, counts are not.
+         */
+        get: operations["operations_report_v1_reports_operations_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2103,6 +2143,33 @@ export interface components {
             /** Updated At */
             updated_at: string | null;
         };
+        /** ChannelSummary */
+        ChannelSummary: {
+            /** Attempt Outcomes */
+            attempt_outcomes: {
+                [key: string]: number;
+            };
+            /** Attempts */
+            attempts: number;
+            /** By State */
+            by_state: {
+                [key: string]: number;
+            };
+            /** Channel */
+            channel: string;
+            /** Deliveries */
+            deliveries: number;
+            /** Last Error */
+            last_error: string | null;
+            /** Last Error At */
+            last_error_at: string | null;
+            /** Max Ms */
+            max_ms: number | null;
+            /** P95 Ms */
+            p95_ms: number | null;
+            /** Retried */
+            retried: number;
+        };
         /** ChannelUpdate */
         ChannelUpdate: {
             /** Config */
@@ -2251,6 +2318,38 @@ export interface components {
             /** Missing Vars */
             missing_vars?: string[] | null;
         };
+        /** ExpectedSection */
+        ExpectedSection: {
+            /** Firing Transitions */
+            firing_transitions: number;
+            /** Missing */
+            missing: components["schemas"]["FiringWithoutRow"][];
+            /** Outcomes */
+            outcomes: {
+                [key: string]: number;
+            };
+            /** With Notification */
+            with_notification: number;
+            /** Without Notification */
+            without_notification: number;
+        };
+        /** FailedDelivery */
+        FailedDelivery: {
+            /** Attempts */
+            attempts: number;
+            /** Channel */
+            channel: string;
+            /** Created At */
+            created_at: string;
+            /** Error */
+            error: string | null;
+            /** Notification Id */
+            notification_id: string;
+            /** Purpose */
+            purpose: string;
+            /** Type */
+            type: string;
+        };
         /** FailedOperation */
         FailedOperation: {
             /** Attempts */
@@ -2325,6 +2424,20 @@ export interface components {
             /** Title */
             title: string;
         };
+        /**
+         * FiringWithoutRow
+         * @description A rule went to ``firing`` and no notification row followed.
+         */
+        FiringWithoutRow: {
+            /** At */
+            at: string;
+            /** Instance */
+            instance: string;
+            /** Rule */
+            rule: string;
+            /** Rule Id */
+            rule_id: number;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -2360,7 +2473,7 @@ export interface components {
             status: "ok" | "degraded" | "down";
             /**
              * Version
-             * @default 1.3.0-rc.12
+             * @default 1.4.0-rc.1
              */
             version: string;
         };
@@ -2710,6 +2823,24 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** LogTrace */
+        LogTrace: {
+            /** Attempts */
+            attempts?: components["schemas"]["TraceAttempt"][];
+            decision?: components["schemas"]["TraceDecision"] | null;
+            /** Deliveries */
+            deliveries?: components["schemas"]["DeliveryRead"][];
+            /** Id */
+            id: string;
+            /** Notes */
+            notes?: string[];
+            /** Recorded */
+            recorded: boolean;
+            rule?: components["schemas"]["TraceRule"] | null;
+            summary: components["schemas"]["TraceSummary"];
+            /** Timeline */
+            timeline?: components["schemas"]["TraceEvent"][];
+        };
         /** LoginRequest */
         LoginRequest: {
             /** Password */
@@ -2732,6 +2863,27 @@ export interface components {
             session: components["schemas"]["SessionRead"];
             user: components["schemas"]["UserRead"];
         };
+        /** NotificationSummary */
+        NotificationSummary: {
+            /** By Status */
+            by_status: {
+                [key: string]: number;
+            };
+            /** By Suppressed Reason */
+            by_suppressed_reason: {
+                [key: string]: number;
+            };
+            /** Dispatch Latency Avg Ms */
+            dispatch_latency_avg_ms: number | null;
+            /** Dispatch Latency Max Ms */
+            dispatch_latency_max_ms: number | null;
+            /** Tests */
+            tests: number;
+            /** Top Suppressed */
+            top_suppressed: components["schemas"]["SuppressedType"][];
+            /** Total */
+            total: number;
+        };
         /** OperationsRead */
         OperationsRead: {
             /** Mqtt */
@@ -2750,6 +2902,42 @@ export interface components {
             workers: {
                 [key: string]: boolean;
             };
+        };
+        /** OperationsReport */
+        OperationsReport: {
+            expected: components["schemas"]["ExpectedSection"];
+            /** Notes */
+            notes: string[];
+            sent: components["schemas"]["SentSection"];
+            /**
+             * Truncated
+             * @default []
+             */
+            truncated: string[];
+            undelivered: components["schemas"]["UndeliveredSection"];
+            window: components["schemas"]["ReportWindow"];
+        };
+        /**
+         * Outage
+         * @description An input down, or a rule without data. ``started`` is None when it
+         *     began before the window; ``ended`` is None while it still lasts.
+         */
+        Outage: {
+            /** Detail */
+            detail: string | null;
+            /** Duration Sec */
+            duration_sec: number;
+            /** Ended */
+            ended: string | null;
+            /**
+             * Instance
+             * @default
+             */
+            instance: string;
+            /** Name */
+            name: string;
+            /** Started */
+            started: string | null;
         };
         /** PackApply */
         PackApply: {
@@ -3225,6 +3413,15 @@ export interface components {
              */
             present: boolean;
         };
+        /** ReportWindow */
+        ReportWindow: {
+            /** Days */
+            days: number;
+            /** Since */
+            since: string;
+            /** Until */
+            until: string;
+        };
         /** ResolveIncidentRequest */
         ResolveIncidentRequest: {
             /** Reason */
@@ -3365,6 +3562,29 @@ export interface components {
             run_state?: components["schemas"]["RuleRunState"] | null;
             /** Run State Since */
             run_state_since?: string | null;
+        };
+        /**
+         * RuleNoData
+         * @description The time a rule (or one instance of it) spent in ``no_data``.
+         */
+        RuleNoData: {
+            /** Detail */
+            detail: string | null;
+            /**
+             * Instance
+             * @default
+             */
+            instance: string;
+            /** Longest Sec */
+            longest_sec: number;
+            /** Ongoing */
+            ongoing: boolean;
+            /** Periods */
+            periods: number;
+            /** Rule */
+            rule: string;
+            /** Total Sec */
+            total_sec: number;
         };
         /** RulePreview */
         RulePreview: {
@@ -3594,6 +3814,12 @@ export interface components {
             /** Template Type */
             template_type?: string | null;
         };
+        /** SentSection */
+        SentSection: {
+            /** Channels */
+            channels: components["schemas"]["ChannelSummary"][];
+            notifications: components["schemas"]["NotificationSummary"];
+        };
         /** SessionRead */
         SessionRead: {
             /** Created At */
@@ -3745,6 +3971,15 @@ export interface components {
             last_mqtt_ts?: number | null;
             /** Variables */
             variables: components["schemas"]["VarState"][];
+        };
+        /** SuppressedType */
+        SuppressedType: {
+            /** Count */
+            count: number;
+            /** Reason */
+            reason: string;
+            /** Type */
+            type: string;
         };
         /** SystemEventRead */
         SystemEventRead: {
@@ -3929,6 +4164,140 @@ export interface components {
             /** Instance */
             instance?: string | null;
         };
+        /** TraceAttempt */
+        TraceAttempt: {
+            /** At */
+            at: string | null;
+            /** Attempt No */
+            attempt_no: number;
+            /** Channel */
+            channel: string;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Error */
+            error?: string | null;
+            /** Http Status */
+            http_status?: number | null;
+            /** Outcome */
+            outcome: string;
+        };
+        /** TraceDecision */
+        TraceDecision: {
+            /** Channels */
+            channels?: string[];
+            /** Duplicate Of */
+            duplicate_of?: string | null;
+            /** Inhibited By */
+            inhibited_by?: string | null;
+            /** Routed */
+            routed?: string[];
+            /** Steps */
+            steps?: {
+                [key: string]: unknown;
+            }[];
+        };
+        /**
+         * TraceEvent
+         * @description One step of the timeline: ``kind`` rule | fired | decision | attempt |
+         *     acknowledged | escalated; ``code`` + ``params`` as in the summary.
+         */
+        TraceEvent: {
+            /** At */
+            at: string | null;
+            /** Code */
+            code: string;
+            /** Kind */
+            kind: string;
+            /** Params */
+            params?: {
+                [key: string]: unknown;
+            };
+        };
+        /** TraceRule */
+        TraceRule: {
+            /** Condition */
+            condition?: string | null;
+            /** Condition Now */
+            condition_now?: string | null;
+            /** Id */
+            id: number;
+            /**
+             * Instance
+             * @default
+             */
+            instance: string;
+            /** Name */
+            name: string;
+            /** Persist N */
+            persist_n?: number | null;
+            /**
+             * Phase
+             * @default firing
+             */
+            phase: string;
+            /**
+             * Recorded
+             * @default true
+             */
+            recorded: boolean;
+            /** Recovery */
+            recovery?: string | null;
+            /** Transitions */
+            transitions?: components["schemas"]["TraceTransition"][];
+            /** Values */
+            values?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Values Omitted
+             * @default 0
+             */
+            values_omitted: number;
+        };
+        /**
+         * TraceSummary
+         * @description One line on why this alert went (or did not go) out. ``code`` names the
+         *     message (the admin UI translates it), ``params`` fills it.
+         */
+        TraceSummary: {
+            /** Code */
+            code: string;
+            /** Params */
+            params?: {
+                [key: string]: unknown;
+            };
+        };
+        /** TraceTransition */
+        TraceTransition: {
+            /** At */
+            at: string | null;
+            /** Detail */
+            detail?: string | null;
+            /** From State */
+            from_state?: string | null;
+            /**
+             * Instance
+             * @default
+             */
+            instance: string;
+            /** To State */
+            to_state: string;
+        };
+        /** UndeliveredSection */
+        UndeliveredSection: {
+            /** Deliveries Without Attempts */
+            deliveries_without_attempts: number;
+            /** Failed */
+            failed: components["schemas"]["FailedDelivery"][];
+            /** Failed Deliveries */
+            failed_deliveries: number;
+            /** Input Outages */
+            input_outages: components["schemas"]["Outage"][];
+            /** Pending Overdue */
+            pending_overdue: number;
+            /** Rule No Data */
+            rule_no_data: components["schemas"]["RuleNoData"][];
+        };
         /** UserRead */
         UserRead: {
             /** Last Login At */
@@ -4106,7 +4475,7 @@ export interface components {
             service: string;
             /**
              * Version
-             * @default 1.3.0-rc.12
+             * @default 1.4.0-rc.1
              */
             version: string;
         };
@@ -5995,6 +6364,37 @@ export interface operations {
             };
         };
     };
+    trace_log_entry_v1_log__notif_id__trace_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notif_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogTrace"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     meta_kinds_v1_meta_kinds_get: {
         parameters: {
             query?: never;
@@ -6374,6 +6774,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PushTestResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    operations_report_v1_reports_operations_get: {
+        parameters: {
+            query?: {
+                /** @description Window length, ending now. */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsReport"];
                 };
             };
             /** @description Validation Error */

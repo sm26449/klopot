@@ -82,7 +82,8 @@ async def test_docs_page_reachable(client: AsyncClient) -> None:
 # Every code a component can report; the admin UI translates each one
 # (i18n `health.detail.<code>`), so a new code needs a string there too.
 HEALTH_CODES = {
-    "timezone", "db_ok", "db_error", "task_running", "task_stopped",
+    "timezone", "db_ok", "db_error", "task_running", "task_stopped", "instance_active", "instance_standby",
+    "component_start_failed", "component_gave_up",
     "outbox_clear", "outbox_overdue", "outbox_probe_unavailable",
     "inputs_none", "inputs_optional_only", "inputs_connected", "inputs_partial", "inputs_down",
 }
@@ -109,3 +110,50 @@ def test_every_health_code_has_ui_strings() -> None:
         block = source.split("healthDetail: {", 1)[1].split("},", 1)[0]
         missing = [c for c in HEALTH_CODES if f"{c}:" not in block]
         assert not missing, (lang, missing)
+
+
+# ── Independent review 2026-11-22 CW-09: one definition of "essential" ──────
+
+
+def test_every_supervised_essential_component_fails_readiness() -> None:
+    from app.core.health import ESSENTIAL
+    from app.core.supervisor import ESSENTIAL_COMPONENTS, HEALTH_NAME
+
+    assert {HEALTH_NAME.get(n, n) for n in ESSENTIAL_COMPONENTS} <= ESSENTIAL
+    assert {"database", "instance", "input_manager", "scheduler"} <= ESSENTIAL
+
+
+async def test_a_dead_scheduler_or_input_manager_fails_readiness(monkeypatch) -> None:
+    from app.core import health
+    from app.core.delivery_worker import get_delivery_worker
+    from app.core.engine import get_engine
+    from app.core.manager import get_manager
+    from app.core.schedule_service import get_schedule_service
+
+    for alive in (get_delivery_worker(), get_engine()):
+        monkeypatch.setattr(alive, "is_alive", lambda: True)
+    monkeypatch.setattr(get_engine(), "stalled_for", lambda: 0.0)
+    monkeypatch.setattr(get_manager(), "is_alive", lambda: True)
+    monkeypatch.setattr(health, "instance_component", lambda: health.ComponentHealth(status="ok"))
+    monkeypatch.setattr(get_schedule_service(), "is_alive", lambda: False)
+    comps = await health.background_components()
+    assert health.essential_down(comps) == ["scheduler"]
+    monkeypatch.setattr(get_schedule_service(), "is_alive", lambda: True)
+    monkeypatch.setattr(get_manager(), "is_alive", lambda: False)
+    comps = await health.background_components()
+    assert health.essential_down(comps) == ["input_manager"]
+
+
+async def test_a_component_the_supervisor_gave_up_is_down(monkeypatch) -> None:
+    from app.core import health
+    from app.core.supervisor import get_supervisor
+
+    monkeypatch.setattr(get_supervisor(), "states",
+                        lambda: {"scheduler": "gave_up", "inputs": "start_failed", "engine": "running"})
+    comps = {"scheduler": health.task_component(True, "scheduler"),
+             "input_manager": health.task_component(True, "input manager"),
+             "engine": health.task_component(True, "rule engine")}
+    out = health.supervised_failures(comps)
+    assert {k: v.code for k, v in out.items()} == {"scheduler": "component_gave_up",
+                                                    "input_manager": "component_start_failed"}
+    assert all(v.status == "down" for v in out.values())

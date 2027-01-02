@@ -94,3 +94,40 @@ test("a failed deep-link detail offers retry and no incident actions", async () 
     assert.doesNotMatch(dialog.textContent, /Resolve manually|Acknowledge/);
   } finally { unmount(); }
 });
+
+test("the list acknowledges in place: one request, an answer at once, and the row opens the details", async () => {
+  const calls = serve();
+  try {
+    mount(html`<${IncidentsView} query=${{}} />`);
+    await flush(450);
+    const ack = () => document.querySelector("tbody .btn.ack");
+    ack().click();
+    ack().click();
+    await flush(0);
+    assert.equal(ack() === null || ack().disabled, true);
+    await flush(450);
+    assert.equal(calls.filter((c) => c.method === "POST").length, 1);
+    assert.equal(ack(), null, "an acknowledged incident offers no Ack");
+    assert.equal(document.querySelector('[role="dialog"]'), null, "Ack does not open the row");
+    document.querySelector("tbody tr").click();
+    await flush(150);
+    assert.ok(document.querySelector('[role="dialog"]'));
+    assert.equal(document.querySelector(".drawer-foot"), null, "nothing left to acknowledge");
+  } finally { unmount(); }
+});
+
+test("a failed acknowledgement gives the button back", async () => {
+  serve();
+  const ok = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => (options.method === "POST"
+    ? { ok: false, status: 503, headers: { get: () => "application/json" }, json: async () => ({ detail: "down" }), text: async () => "down" }
+    : ok(url, options));
+  window.fetch = globalThis.fetch;
+  try {
+    mount(html`<${IncidentsView} query=${{}} />`);
+    await flush(450);
+    document.querySelector("tbody .btn.ack").click();
+    await flush(100);
+    assert.equal(document.querySelector("tbody .btn.ack").disabled, false);
+  } finally { unmount(); }
+});

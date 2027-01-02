@@ -464,3 +464,66 @@ async def test_an_episode_open_longer_than_retention_still_announces_its_end(sce
     assert [log.incident_id for log in await read_all(NotificationLog)] == [original.id], "kept while open"
     await recover(engine, rule_id)
     assert {r.incident_event for r in await read_all(NotificationLog)} == {"firing", "resolved"}
+
+
+async def test_the_recovery_notice_records_the_recovery_and_its_values(scenario):
+    """Readiness review RR-08: a recovery notice was explained by today's
+    firing condition, rebuilt; it now records the recovery as evaluated."""
+    engine, rule_id = scenario
+    await open_problem(scenario)
+    await delivered()
+    await recover(engine, rule_id)
+    logs = {r.incident_event: r for r in await read_all(NotificationLog)}
+    seen = logs["resolved"].explain["rule"]
+    assert seen["phase"] == "recovery" and seen["recovery"] == "x < 75"
+    assert seen["values"]["x"]["value"] == 70
+    assert logs["firing"].explain["rule"].get("phase", "firing") == "firing"
+
+
+async def test_the_values_recorded_are_the_ones_evaluated(scenario):
+    """Readiness review RR-03: a message arriving while the engine writes its
+    bookkeeping must not change what the explanation shows."""
+    engine, rule_id = scenario
+    rt = engine._rules[rule_id]
+    rt.rule.persist_n = 1
+    real_touch = engine._touch_evaluated_at
+
+    async def touch_then_new_message(r):
+        await real_touch(r)
+        await engine._cache.set("x", 0)
+
+    with patch.object(engine, "_touch_evaluated_at", touch_then_new_message):
+        await evaluate(engine, rule_id, 90)
+    [log] = await read_all(NotificationLog)
+    assert log.explain["rule"]["values"]["x"]["value"] == 90
+
+
+@pytest.mark.parametrize("sibling", [None, False])
+async def test_vanished_telemetry_does_not_close_a_bare_variable_incident(scenario, db_session, sibling):
+    # A02: `device.on` (or `a or b` with the other half false) came out as
+    # None → false → "recovered" when the input merely disappeared.
+    engine, rule_id = scenario
+    rule = await db_session.get(Rule, rule_id)
+    rule.condition_expr, rule.recovery_expr = ("a.on or b.on", None)
+    rule.persist_n = rule.recovery_persist_n = 1
+    rule.state_epoch = (rule.state_epoch or 0) + 1
+    await db_session.commit()
+    engine = RuleEngine()
+    engine._cache = StateCache()
+    await engine.reload_rules()
+
+    async def tick():
+        await engine._eval_rule(engine._rules[rule_id], now=time.monotonic())
+
+    await engine._cache.set("a.on", True)
+    await tick()
+    assert [i.state for i in await read_all(Incident)] == ["active"]
+    await engine._cache.set("a.on", None)
+    if sibling is not None:
+        await engine._cache.set("b.on", sibling)
+    await tick()
+    assert [i.state for i in await read_all(Incident)] == ["active"]
+    await engine._cache.set("a.on", False)
+    await engine._cache.set("b.on", False)
+    await tick()
+    assert [i.state for i in await read_all(Incident)] == ["resolved"]

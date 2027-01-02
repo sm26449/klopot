@@ -208,3 +208,48 @@ async def test_sweep_failure_increments_error_counter(db_session, monkeypatch):
 
     errs_after = RETENTION_RUNS_TOTAL.labels(result="error")._value.get()
     assert errs_after == errs_before + 1
+
+
+async def test_a_deadlock_is_retried_at_once_not_an_hour_later(db_session, monkeypatch):
+    """Readiness review RR-13: a 1213 in production (2026-11-22) left the
+    sweep failed until the next hour. The transaction was rolled back whole,
+    so it is retried; the retried attempt is counted as ``retried``."""
+    import app.core.retention as ret
+    from app.metrics import RETENTION_RUNS_TOTAL
+
+    class Deadlock(Exception):
+        orig = Exception(1213, "Deadlock found when trying to get lock")
+
+    real_factory = ret.get_session_factory
+    calls = {"n": 0}
+
+    def flaky_factory():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise Deadlock()
+        return real_factory()
+
+    monkeypatch.setattr(ret, "get_session_factory", flaky_factory)
+    monkeypatch.setattr(ret, "_RETRY_BACKOFF_SEC", 0)
+    before = {k: RETENTION_RUNS_TOTAL.labels(result=k)._value.get() for k in ("retried", "error", "success")}
+    await RetentionService()._sweep_retrying()
+    after = {k: RETENTION_RUNS_TOTAL.labels(result=k)._value.get() for k in ("retried", "error", "success")}
+    assert calls["n"] == 2
+    assert after["retried"] == before["retried"] + 1
+    assert after["error"] == before["error"]
+    assert after["success"] == before["success"] + 1
+
+
+async def test_a_lasting_error_is_not_retried(db_session, monkeypatch):
+    import app.core.retention as ret
+
+    calls = {"n": 0}
+
+    def broken():
+        calls["n"] += 1
+        raise RuntimeError("not a lock error")
+
+    monkeypatch.setattr(ret, "get_session_factory", broken)
+    with pytest.raises(RuntimeError):
+        await RetentionService()._sweep_retrying()
+    assert calls["n"] == 1

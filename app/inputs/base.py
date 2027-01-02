@@ -13,9 +13,14 @@ have no adapter: schedule values are produced by the input manager itself.
 - ``health()`` returns a snapshot for ``/v1/health`` and
   ``/v1/inputs/{id}/health``.
 - ``await update_topics(topics)`` is an optional hot-reload hook (MQTT).
+- An adapter with a connection calls ``_report_link(connected, error)`` the
+  moment it connects or loses it; the input manager records the change in
+  the activity log. Without this, an outage that recovers between two
+  manager ticks left no trace (week audit 2026-11-21, W-02).
 """
 from __future__ import annotations
 
+import logging
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -26,11 +31,19 @@ from typing import Any
 # source_kind = adapter's `kind` for source_topic tagging.
 ValueCallback = Callable[[str, Any, str], Awaitable[None]]
 
+# (input name, connected, error) — set by the input manager on each adapter.
+LinkCallback = Callable[[str, bool, "str | None"], None]
+
+logger = logging.getLogger(__name__)
+
 
 class BaseInput(ABC):
     """Abstract input adapter."""
 
     kind: str = "base"
+    # Set by the input manager after construction.
+    input_id: int | None = None
+    on_link_change: LinkCallback | None = None
 
     def __init__(self, *, name: str, config: dict[str, Any], on_value: ValueCallback) -> None:
         self.name = name
@@ -83,6 +96,17 @@ class BaseInput(ABC):
               "error": str | None,
             }
         """
+
+    def _report_link(self, connected: bool, error: str | None = None) -> None:
+        """Tell the manager the link state now — call it on every change (or
+        on every attempt: the manager records changes only). Never raises."""
+        cb = self.on_link_change
+        if cb is None:
+            return
+        try:
+            cb(self.name, connected, error)
+        except Exception:  # pragma: no cover - bookkeeping must not break the input
+            logger.exception("input %s: link-change callback failed", self.name)
 
     async def update_topics(self, topics: dict[str, Any]) -> None:
         """Default no-op. MQTT overrides to hot-swap the

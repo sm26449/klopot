@@ -1,5 +1,5 @@
 """Inbound inputs require a token unless they say otherwise
-(public-exposure review, High: Codex #1 / Claude F2).
+(public-exposure review, High: findings 1 and F2).
 
 A webhook / sms_inbox / alertmanager input without an `auth_required` flag
 and without a token accepted posts from anyone, and the API saved such an

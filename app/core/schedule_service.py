@@ -169,6 +169,13 @@ class ScheduleService:
             await session.commit()  # invalid cron → disabled, don't fire
             return
 
+        # A late tick fires the occurrence once and goes on from now: a burst of
+        # identical notices would help nobody. What that skipped is logged.
+        following = self._next_cron(sched.cron_expr, scheduled_at)
+        if following <= now_utc:
+            logger.warning("Schedule %s: %.0fs late; the occurrences due from %s until now are merged into this one",
+                           sched.name, (now_utc - scheduled_at).total_seconds(), following)
+
         # Claim the occurrence so a double-tick or a second instance can't fire
         # it twice — the (schedule_id, scheduled_at) primary key rejects the
         # duplicate (audit V05). It is committed atomically with the advance and

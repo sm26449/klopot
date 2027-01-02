@@ -161,7 +161,7 @@ async def test_bad_bodies(db_client, db_session, am_input):
     assert (await db_session.execute(select(func.count()).select_from(Incident))).scalar_one() == 0
 
 
-# ── Budgets: what one input may open (public-exposure review, Codex #3) ──
+# ── Budgets: what one input may open (public-exposure review, finding 3) ──
 
 
 def _alerts(*fingerprints: str, status: str = "firing") -> dict:

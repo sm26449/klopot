@@ -98,3 +98,22 @@ def test_rollup_sent_when_all_sent():
 
 def test_rollup_failed_when_all_failed():
     assert outbox.rollup_status([_d(state=DeliveryState.failed)]) == DeliveryStatus.failed
+
+
+def test_due_now_is_stored_without_microseconds():
+    """MySQL DATETIME rounds microseconds up; "due now" must never land in
+    the future (stage B: the woken worker would skip the row for 10 s)."""
+    from datetime import datetime
+
+    from app.core import outbox
+
+    class _S:
+        def add(self, _row):
+            pass
+
+    now = datetime(2026, 11, 21, 21, 16, 46, 900_000)
+    for purpose, background in (("notification", True), ("escalation", False)):
+        [row] = outbox.enqueue(_S(), "n1", ["ui"], now=now, purpose=purpose, background_only=background)
+        assert row.next_attempt_at == datetime(2026, 11, 21, 21, 16, 46)
+    [row] = outbox.enqueue(_S(), "n1", ["ui"], now=now)
+    assert row.next_attempt_at > now      # the dispatcher's own first attempt keeps its grace

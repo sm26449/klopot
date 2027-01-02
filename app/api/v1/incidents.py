@@ -17,6 +17,7 @@ from ...schemas.common import Page
 from ...schemas.incident import IncidentDetail, IncidentRead, ResolveIncidentRequest
 from ...utils.like import like_escape
 from ._crud import crud_get_or_404, crud_list
+from ._standby import refuse_on_standby
 
 router = APIRouter()
 
@@ -84,7 +85,9 @@ async def ack_incident(
     return IncidentDetail.model_validate(incident)
 
 
-@router.post("/{incident_id}/resolve", response_model=IncidentDetail)
+# Resetting a rule-backed incident reloads the engine's in-memory run state.
+@router.post("/{incident_id}/resolve", response_model=IncidentDetail,
+             dependencies=[Depends(refuse_on_standby)])
 async def resolve_incident(
     incident_id: str, body: ResolveIncidentRequest,
     session: AsyncSession = Depends(get_session),

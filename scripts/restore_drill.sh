@@ -51,7 +51,7 @@ report() { # $1 = ok|failed, $2 = detail message
 
 # One removal, by the trap: `docker run --rm` too meant two removals racing,
 # which breaks BuildKit's cache on this host's Docker (scripts/_docker_build.sh;
-# Codex review 2026-11-22, CW-11).
+# Independent review 2026-11-22, CW-11).
 cleanup() {
     docker rm -f "$NAME" >/dev/null 2>&1 || true
 }

@@ -762,6 +762,41 @@ async def test_throttled_refires_are_dropped_until_window_ends(db_engine, db_ses
     assert rt.throttled_since_dispatch is True
 
 
+async def test_a_new_occurrence_inside_the_throttle_window_is_logged(
+    db_engine, db_session, seeded_rule
+):
+    """W-01 (week audit 2026-11-21): after a throttled fire the condition
+    goes false and comes back inside the window — that is a new episode and
+    must reach the dispatcher (which logs it as throttled), not vanish. The
+    same episode still matching afterwards stays silent."""
+    cache = StateCache()
+    engine = RuleEngine()
+    engine._cache = cache
+    await cache.set("x", 99)
+    await engine.reload_rules()
+    rt = engine._rules[seeded_rule.id]
+
+    delivered = type("R", (), {"dispatched": True, "suppressed_reason": None})()
+    throttled = type("R", (), {"dispatched": False, "suppressed_reason": "throttled"})()
+    fake_fire = AsyncMock(side_effect=[delivered, throttled, throttled])
+    with patch("app.core.engine.dispatcher_module.fire", fake_fire), \
+         patch.object(engine, "_template_throttled", AsyncMock(return_value=True)):
+        await engine._eval_rule(rt, now=0.0)   # delivered
+        await engine._eval_rule(rt, now=1.0)   # throttled row
+        await engine._eval_rule(rt, now=2.0)   # same episode: dropped
+        assert fake_fire.call_count == 2
+
+        await cache.set("x", 0)
+        await engine._eval_rule(rt, now=3.0)   # condition false
+        await cache.set("x", 99)
+        await engine._eval_rule(rt, now=4.0)   # new episode: dispatched
+        assert fake_fire.call_count == 3
+        assert fake_fire.call_args.args[0].reoccurrence is True
+
+        await engine._eval_rule(rt, now=5.0)   # still the same episode: dropped
+        assert fake_fire.call_count == 3
+
+
 async def test_refire_resumes_when_window_closes(db_engine, db_session, seeded_rule):
     cache = StateCache()
     engine = RuleEngine()
@@ -940,3 +975,28 @@ async def test_reload_preserves_streak_when_condition_unchanged(
 
     await engine.reload_rules()  # no change
     assert engine._rules[r.id].consecutive_match_count == 4
+
+
+@pytest.mark.sqlite
+async def test_a_re_enabled_broken_rule_is_disabled_again(db_engine, db_session, make_rule, make_template, monkeypatch):
+    # A09: the count kept from the first auto-disable was already past the
+    # limit, and the check was "== limit": never disabled again.
+    from app.config import get_settings
+
+    monkeypatch.setitem(get_settings().__dict__, "eval_error_disable_threshold", 3)
+    rule = make_rule(template_type="r_type", condition_expr="missing_fn(1) > 1", persist_n=1, consecutive_eval_errors=3)
+    db_session.add_all([make_template(type="r_type", min_repeat_min=0), rule])
+    await db_session.commit()
+    rid = rule.id
+    engine = RuleEngine()
+    engine._cache = StateCache()
+    await engine.reload_rules()
+    rt = engine._rules[rid]
+    with patch("app.core.engine.dispatcher_module.fire", AsyncMock()):
+        await engine._eval_rule(rt, now=0.0)
+        assert rid in engine._rules, "a full new run of attempts, not one"
+        for i in (1, 2):
+            await engine._eval_rule(rt, now=float(i))
+    assert rid not in engine._rules
+    db_session.expire_all()
+    assert (await db_session.execute(select(Rule.enabled).where(Rule.id == rid))).scalar_one() is False

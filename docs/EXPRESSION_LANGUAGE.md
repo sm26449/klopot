@@ -182,7 +182,12 @@ instance's expression is checked when the rule is saved. Templates see `n`.
 ### A missing input that should alert
 
 A missing input waits for data (`no_data`) — including `NOT x` (since
-1.3.0-rc.7: before, `NOT` of a missing value was `True`). When "the data is
+1.3.0-rc.7: before, `NOT` of a missing value was `True`). Since 1.4.0 the same
+holds when the missing input is the whole answer: `device.on` alone, or
+`a.alarm OR b.alarm` where `a.alarm` is missing and `b.alarm` is false — before,
+that was "false", and an open incident closed as recovered when its telemetry
+disappeared. A true half still decides, and so does an explicit default
+(`a.alarm OR false`, `a.level or 0`). When "the data is
 missing" is itself the problem, say so: `NOT has("feed.ok") OR NOT feed.ok`,
 or `coalesce(feed.ok, false) == false`, or a `var_age("x") > N` guard.
 

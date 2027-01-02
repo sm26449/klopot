@@ -9,13 +9,12 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...auth import Actor, require_scope
-from ...core.outbox import MAX_ATTEMPTS
 from ...db import get_session
-from ...db.models import Delivery, DeliveryStatus, NotificationLog, Severity
+from ...db.models import DeliveryStatus, NotificationLog, Severity
 from ...schemas.common import Page
-from ...schemas.log import DeliveryRead, LogEntryDetail, LogEntryRead
+from ...schemas.log import LogEntryDetail, LogEntryRead, LogTrace
+from ...services.log_trace import build_trace, delivery_reads
 from ...utils.like import like_escape
-from ...utils.redact import redact_url
 from ...utils.time import utc_now
 
 router = APIRouter()
@@ -238,24 +237,37 @@ async def get_log_entry(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Log entry not found: {notif_id}",
         )
-    deliveries = (
-        await session.execute(
-            select(Delivery).where(Delivery.notification_id == notif_id)
-            .order_by(Delivery.purpose, Delivery.channel, Delivery.id)
-        )
-    ).scalars().all()
     result = LogEntryDetail.model_validate(row)
-    result.deliveries = [
-        DeliveryRead.model_validate({
-            "id": d.id, "channel": d.channel, "purpose": d.purpose, "state": d.state,
-            "attempts": d.attempts, "max_attempts": MAX_ATTEMPTS,
-            "next_attempt_at": d.next_attempt_at, "lease_until": d.lease_until,
-            "last_error": redact_url(d.last_error),
-            "created_at": d.created_at, "updated_at": d.updated_at,
-        })
-        for d in deliveries
-    ]
+    result.deliveries = await delivery_reads(session, notif_id)
     return result
+
+
+@router.get(
+    "/log/{notif_id}/trace",
+    response_model=LogTrace,
+    summary="Explain one alert: rule, decision, deliveries, timeline",
+    description=(
+        "Everything about one notification on one page (stage C2): a summary "
+        "code (why it was sent or held, with its parameters), the rule with the "
+        "values it read and its run-state changes around the fire, each gate's "
+        "view as recorded when it fired, every delivery and attempt, and a "
+        "timeline. `recorded: false` for a row from before migration 0047: the "
+        "rule, the throttle's previous fire and the snooze are then looked up "
+        "from today's data. docs/API.md \"Alert explanation\"."
+    ),
+)
+async def trace_log_entry(
+    notif_id: str,
+    session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_scope("read")),
+) -> LogTrace:
+    row = await session.get(NotificationLog, notif_id)
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Log entry not found: {notif_id}",
+        )
+    return await build_trace(session, row)
 
 
 @router.post(

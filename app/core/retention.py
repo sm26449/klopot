@@ -27,7 +27,7 @@ from datetime import timedelta
 from sqlalchemy import delete, or_, select
 
 from ..config import get_settings
-from ..db import affected_rows, get_session_factory
+from ..db import affected_rows, get_session_factory, is_transient_lock_error, mysql_error_code
 from ..db.models import (
     AdminSession,
     ApiRequest,
@@ -60,6 +60,11 @@ logger = logging.getLogger(__name__)
 
 
 _RUN_INTERVAL_SEC = 3600  # 1 hour
+# A deadlock (1213) or lock wait timeout (1205) rolls the sweep's transaction
+# back whole: running it again is safe. Seen once in production, 2026-11-22
+# 10:30 UTC (readiness review RR-13) — the sweep then waited an hour.
+_SWEEP_ATTEMPTS = 3
+_RETRY_BACKOFF_SEC = 2.0
 
 
 class RetentionService:
@@ -95,7 +100,7 @@ class RetentionService:
 
         while not self._stop_evt.is_set():
             try:
-                await self._sweep()
+                await self._sweep_retrying()
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -106,7 +111,19 @@ class RetentionService:
             except TimeoutError:
                 pass
 
-    async def _sweep(self) -> None:
+    async def _sweep_retrying(self) -> None:
+        for attempt in range(1, _SWEEP_ATTEMPTS + 1):
+            final = attempt == _SWEEP_ATTEMPTS
+            try:
+                await self._sweep(final=final)
+                return
+            except Exception as e:
+                if final or not is_transient_lock_error(e):
+                    raise
+                logger.warning("retention sweep: MySQL %s, retrying (%d/%d)", mysql_error_code(e), attempt, _SWEEP_ATTEMPTS)
+                await asyncio.sleep(_RETRY_BACKOFF_SEC * attempt)
+
+    async def _sweep(self, *, final: bool = True) -> None:
         settings = get_settings()
         log_cutoff = utc_now() - timedelta(days=settings.log_retention_days)
         audit_cutoff = utc_now() - timedelta(days=settings.audit_retention_days)
@@ -218,12 +235,16 @@ class RetentionService:
                     )
                 )
                 await session.commit()
-        except Exception:
+        except Exception as e:
             # Audit 2026-05-11 O-2: surface sweep failures through Prometheus
             # since INFO logs from this module don't reach stdout. Still
             # re-raise so the caller's exception handler logs the trace.
-            RETENTION_RUNS_TOTAL.labels(result="error").inc()
-            RETENTION_LAST_RUN_TS.set(time.time())
+            # A transient failure that will be retried is ``retried``, not
+            # ``error``: an alert on errors means the sweep really failed.
+            retried = not final and is_transient_lock_error(e)
+            RETENTION_RUNS_TOTAL.labels(result="retried" if retried else "error").inc()
+            if not retried:
+                RETENTION_LAST_RUN_TS.set(time.time())
             raise
 
         log_deleted = affected_rows(r1)

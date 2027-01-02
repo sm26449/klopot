@@ -192,7 +192,7 @@ AGGREGATE_OVERFLOW = Gauge(
 RETENTION_RUNS_TOTAL = Counter(
     "alertd_retention_runs_total",
     "Total retention sweep runs, by outcome.",
-    ["result"],  # success | error
+    ["result"],  # success | error | retried (a deadlock retried at once)
     registry=REGISTRY,
 )
 
@@ -200,6 +200,13 @@ RETENTION_ROWS_DELETED_TOTAL = Counter(
     "alertd_retention_rows_deleted_total",
     "Rows deleted by retention sweep, by table.",
     ["table"],  # notifications_log | audit_log
+    registry=REGISTRY,
+)
+
+COMPONENT_RESTARTS = Counter(
+    "alertd_component_restarts_total",
+    "Background components restarted (or given up) by the supervisor.",
+    ["component", "reason"],  # inputs | engine | scheduler | delivery ; died | stalled | gave_up
     registry=REGISTRY,
 )
 

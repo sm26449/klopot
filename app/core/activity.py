@@ -27,6 +27,7 @@ from typing import Any
 from urllib.parse import parse_qsl, quote_plus
 
 from ..config import get_settings
+from ..db.session import is_transient_lock_error, mysql_error_code
 from ..secrets_registry import SECRET_FIELDS
 from ..utils.redact import collapse_urls, redact_url, safe_url_display
 from ..utils.time import utc_now
@@ -174,20 +175,9 @@ def note_exchange(
 # ── Writer ─────────────────────────────────────────────────────────
 
 
-# MySQL deadlock / lock wait timeout: the transaction was rolled back whole.
-_TRANSIENT_CODES = {1213, 1205}
 _WRITE_ATTEMPTS = 3
 _RETRY_BACKOFF_SEC = 0.2
-
-
-def _code(e: BaseException) -> int | None:
-    orig = getattr(e, "orig", None)
-    args = getattr(orig, "args", None) or ()
-    return args[0] if args and isinstance(args[0], int) else None
-
-
-def _transient(e: BaseException) -> bool:
-    return _code(e) in _TRANSIENT_CODES
+_STOP_WAIT_SEC = 3
 
 
 class ActivityWriter:
@@ -197,6 +187,7 @@ class ActivityWriter:
         self._queue: asyncio.Queue[tuple[str, dict[str, Any]]] | None = None
         self._max_queue = max_queue
         self._task: asyncio.Task[None] | None = None
+        self._stopping = asyncio.Event()
         self.dropped = 0
 
     def _q(self) -> asyncio.Queue[tuple[str, dict[str, Any]]]:
@@ -239,33 +230,42 @@ class ActivityWriter:
                             hits=ActivityRule.hits + count, last_hit_at=last_at, last_ip=(last_ip or "")[:45] or None))
                     await session.commit()
                 return len(batch)
+            except asyncio.CancelledError:
+                # Cut off mid-write: whether it committed is unknown. Counted,
+                # so the loss is not silent.
+                self._count_dropped(len(batch))
+                raise
             except Exception as e:
                 # A deadlock or lock wait is transient: the whole transaction
                 # was rolled back, so writing it again cannot duplicate a row
                 # (rc.9 review RC-01: a 1213 lost a batch, uncounted).
-                if attempt < _WRITE_ATTEMPTS and _transient(e):
+                if attempt < _WRITE_ATTEMPTS and is_transient_lock_error(e):
                     logger.warning("activity log: %s writing %d row(s), retrying (%d/%d)",
-                                   _code(e) or type(e).__name__, len(batch), attempt, _WRITE_ATTEMPTS)
+                                   mysql_error_code(e) or type(e).__name__, len(batch), attempt, _WRITE_ATTEMPTS)
                     await asyncio.sleep(_RETRY_BACKOFF_SEC * attempt)
                     continue
                 # The log must never take the service down: drop the rows,
                 # count them, keep the rule counters for the next flush.
                 logger.exception("activity log: could not write %d row(s)", len(batch))
                 get_rule_cache().give_back_hits(hits)
-                if batch:
-                    self.dropped += len(batch)
-                    from ..metrics import ACTIVITY_DROPPED_TOTAL
-                    ACTIVITY_DROPPED_TOTAL.inc(len(batch))
+                self._count_dropped(len(batch))
                 return 0
         return 0  # pragma: no cover — the loop always returns
+
+    def _count_dropped(self, n: int) -> None:
+        if n:
+            self.dropped += n
+            from ..metrics import ACTIVITY_DROPPED_TOTAL
+            ACTIVITY_DROPPED_TOTAL.inc(n)
 
     async def _run(self) -> None:
         # Every second, whether rows are queued or not: an ``ignore`` rule only
         # bumps an in-memory counter (nothing is queued), and those counters
         # must still reach the table. With nothing to do, flush() returns
         # without touching the database.
-        while True:
-            await asyncio.sleep(_FLUSH_EVERY_SEC)
+        while not self._stopping.is_set():
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._stopping.wait(), timeout=_FLUSH_EVERY_SEC)
             try:
                 while await self.flush(limit=_BATCH) == _BATCH:
                     pass
@@ -274,10 +274,14 @@ class ActivityWriter:
 
     async def start(self) -> None:
         if self._task is None or self._task.done():
+            self._stopping.clear()
             self._task = asyncio.create_task(self._run(), name="activity-writer")
 
     async def stop(self) -> None:
         if self._task is not None:
+            # Let the write under way finish: cancelling it lost its rows.
+            self._stopping.set()
+            await asyncio.wait({self._task}, timeout=_STOP_WAIT_SEC)
             self._task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await self._task

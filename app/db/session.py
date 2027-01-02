@@ -27,6 +27,22 @@ def affected_rows(result: Result[Any]) -> int:
     return cast(CursorResult[Any], result).rowcount or 0
 
 
+# MySQL deadlock / lock wait timeout: the transaction was rolled back whole,
+# so running it again cannot apply it twice.
+TRANSIENT_LOCK_CODES = frozenset({1213, 1205})
+
+
+def mysql_error_code(e: BaseException) -> int | None:
+    """The MySQL error number behind a SQLAlchemy / DBAPI error, if any."""
+    orig = getattr(e, "orig", None)
+    args = getattr(orig, "args", None) or ()
+    return args[0] if args and isinstance(args[0], int) else None
+
+
+def is_transient_lock_error(e: BaseException) -> bool:
+    return mysql_error_code(e) in TRANSIENT_LOCK_CODES
+
+
 # Module-level engine and session factory — created at startup.
 _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
@@ -74,6 +90,19 @@ def init_engine() -> None:
         autoflush=False,
         autocommit=False,
     )
+
+
+def create_dedicated_engine() -> AsyncEngine:
+    """An engine of its own, without a pool, for a connection a component
+    holds for the process's lifetime (the instance lock): it must not take a
+    slot of the application's pool (independent review 2026-11-22, CW-10)."""
+    from sqlalchemy.pool import NullPool
+
+    # The same database as the application's engine (tests point that one
+    # elsewhere than the settings).
+    url = get_engine().url
+    return create_async_engine(url, poolclass=NullPool,
+                               connect_args=_connect_args(url.render_as_string(hide_password=False)))
 
 
 async def dispose_engine() -> None:

@@ -162,3 +162,27 @@ async def test_incident_ack_cancels_receipts_of_all_its_notifications(db_session
     await db_session.commit()
     [cmd] = await _fresh(db_session, select(LifecycleCommand))
     assert cmd.ref == "R1"
+
+
+async def test_a_receipt_that_arrives_after_the_ack_is_cancelled_once(db_session, emergency):
+    # A14: acknowledged on another channel while this send was still under way.
+    delivery = (await db_session.execute(select(Delivery))).scalar_one()
+    delivery.provider_ref = None
+    await db_session.commit()
+    assert await pl.cancel_late_receipts(db_session) == 0
+    await acknowledge_notification(db_session, "ntf_em", "admin")
+    await db_session.commit()
+    delivery.provider_ref = "pushover:receipt:LATE"
+    await db_session.commit()
+    assert await pl.cancel_late_receipts(db_session) == 1
+    await db_session.commit()
+    assert await pl.cancel_late_receipts(db_session) == 0
+    [cmd] = await _fresh(db_session, select(LifecycleCommand))
+    assert cmd.ref == "LATE"
+
+
+async def test_a_receipt_acknowledged_in_the_app_is_not_cancelled(db_session, emergency):
+    db_session.add(InboundEvent(provider="pushover", event_key=pl.receipt_event_key("R1"), result="acknowledged"))
+    (await db_session.get(NotificationLog, "ntf_em")).acknowledged_at = utc_now()
+    await db_session.commit()
+    assert await pl.cancel_late_receipts(db_session) == 0

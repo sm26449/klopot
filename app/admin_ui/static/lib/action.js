@@ -24,3 +24,29 @@ export function useGuard() {
   }, []);
   return [busy, run];
 }
+
+// Acknowledge buttons in a list: the pressed one answers at once (disabled, ✓)
+// instead of looking dead until the server replies. `run(id, fn)` ignores a
+// second press on the same row. A success keeps the row marked until the reloaded
+// list no longer offers the button; `fn` returns false on failure, which gives
+// the button back.
+export function useRowBusy() {
+  const [ids, setIds] = useState(() => new Set());
+  const running = useRef(new Set());
+  const run = useCallback(async (id, fn) => {
+    if (running.current.has(id)) return undefined;
+    running.current.add(id);
+    setIds(new Set(running.current));
+    let done = false;
+    try {
+      done = (await fn()) !== false;
+      return done;
+    } finally {
+      if (!done) {
+        running.current.delete(id);
+        setIds(new Set(running.current));
+      }
+    }
+  }, []);
+  return [ids, run];
+}

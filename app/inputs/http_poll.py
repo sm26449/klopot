@@ -161,6 +161,7 @@ class HTTPPollInput(BaseInput):
         except EgressBlocked as e:
             self._connected = False
             self._last_error = e.reason
+            self._report_link(False, self._last_error)
             logger.error(
                 "HTTPPoll %s refused by egress policy: %s", self.name, e.reason
             )
@@ -168,6 +169,7 @@ class HTTPPollInput(BaseInput):
         except ResponseTooLarge as e:
             self._connected = False
             self._last_error = "ResponseTooLarge"
+            self._report_link(False, self._last_error)
             logger.warning("HTTPPoll %s: %s", self.name, e.reason)
             return
         except (httpx.TimeoutException, httpx.HTTPError) as e:
@@ -176,6 +178,7 @@ class HTTPPollInput(BaseInput):
             # the target URL (and any credentials in it). Full detail goes to
             # the logs, which the redacting filter sanitizes (audit A-07).
             self._last_error = type(e).__name__
+            self._report_link(False, self._last_error)
             logger.warning(
                 "HTTPPoll %s request failed: %s: %s", self.name, type(e).__name__, e
             )
@@ -187,12 +190,14 @@ class HTTPPollInput(BaseInput):
             # NOT — it can echo credentials — so it never enters the stored
             # error or any health response (audit A-07). Body → debug logs only.
             self._last_error = f"HTTP {r.status_code}"
+            self._report_link(False, self._last_error)
             logger.warning("HTTPPoll %s upstream returned HTTP %s", self.name, r.status_code)
             logger.debug("HTTPPoll %s upstream body: %s", self.name, r.text[:200])
             return
 
         self._connected = True
         self._last_error = None
+        self._report_link(True)
         self._msg_count += 1
         self._last_msg_ts = time.time()
 

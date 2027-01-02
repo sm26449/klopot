@@ -4,6 +4,167 @@ All notable changes to Klopot are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - Unreleased
+
+### Changed
+
+- **The minimal image of 1.2.1** ([KLOPOT-CVE.md](KLOPOT-CVE.md)): distroless,
+  no shell, no package manager, root-owned application files — its upgrade
+  notes apply here too. Every build is scanned, and the image is published by
+  the digest that was scanned.
+- **A missing value is never read as "false" by a whole condition.**
+  `device.on` alone, or `a.alarm OR b.alarm` with `a.alarm` missing and
+  `b.alarm` false, is now `no_data` (an explicit default, `a.alarm OR false`,
+  still decides). Before, an open incident closed as recovered when its
+  telemetry disappeared.
+- **Admin UI: what needs a person comes first.** Unacknowledged criticals move
+  above every number and the page keeps itself current; components that are
+  fine fold into one line. Acknowledge answers the press at once, everywhere,
+  and is offered in each incident row. An alert's actions stay in sight under
+  its details, and a snooze made there can be undone in place. The menu's
+  System group starts folded (remembered per device). On a phone the filters
+  fold behind one button that counts them, incidents are compact cards, and
+  dashboard links are full-size touch targets.
+
+- **The image installs pinned dependencies.** `requirements.lock` holds the
+  exact version and hashes of every runtime dependency (63 packages; the first
+  lock is exactly what 1.3.0-rc.11 runs) and the Dockerfile installs it with
+  `--require-hashes`: two builds of one commit get the same packages, and a
+  tampered download fails. `scripts/lock_deps.sh` regenerates it (keeps pins;
+  `--upgrade` moves them); `scripts/check_lock.py` fails in `check.sh` and CI
+  when `pyproject.toml` changed without a new lock.
+
+- **Rule evaluation never waits for a send.** A rule fire (and the
+  `rule_auto_disabled` alert) now commits its log row and deliveries and
+  wakes the delivery worker, the way incident notices already did; before, the
+  engine made the first attempt inline, so one slow channel (up to the 45 s
+  first-attempt budget) held up the evaluation of every other rule. The
+  worker sends in one lane per channel — channels in parallel, a channel's
+  rows in order — instead of one delivery after another, so a slow SMS no
+  longer delays a Telegram message. `POST /v1/fire` and the UI test buttons
+  are unchanged: they still return the first attempt's outcome. A rule fire's
+  log row has no `dispatch_latency_ms` (the attempts carry their duration).
+- **A delivery due "now" is due at once on MySQL.** `DATETIME` rounds
+  microseconds, so its due time could be stored up to 0.5 s in the future and
+  the worker found it not yet due, sending it only at its next poll (10 s
+  later) — incident notices and escalations had that delay already. "Due now"
+  is now stored truncated to the second.
+
+### Added
+
+- **Why an alert was sent, or not — on one page.** When an alert fires,
+  the dispatcher now records its decision (`notifications_log.explain`,
+  migration 0047): each gate with what it saw — the snooze that held it, the
+  repeat limit's last fire and when it frees, the delivery gate's value, the
+  channels quiet hours or a channel snooze left out (also when others were
+  kept: before, such an alert just showed "sent"; quiet hours name only the
+  window in force) — and, for a rule, its condition (and recovery
+  expression) and every variable it read, with value, age and fresh / stale /
+  missing, as they were when the rule was evaluated (at most 20, text at most
+  200 characters). A recovery notice records the recovery; an `unknown_type`
+  row the rule that fired it. `GET /v1/log/{id}/trace` (scope `read`) adds
+  the rule's run-state changes around the fire, deliveries, attempts and a
+  timeline, with a one-line summary; every URL in its errors is reduced to
+  `scheme://host/…`. The Log drawer shows it under **In short**, and
+  `#/log?id=<id>` links to one alert. Older rows are reconstructed from
+  today's data and marked so — the rule part separately when only the
+  decision was recorded. Stage C2 of the production week audit; corrected
+  after an independent readiness review (RR-03, -04, -07, -08, -12).
+
+- **One active instance per database.** The first process takes the MySQL
+  named lock `klopot:active:<database>` and runs the background work; any
+  other process on the same database is a standby — API and admin UI only,
+  readiness 503 with `instance_standby` — and takes over within 15 s when the
+  active one goes away. An active instance that loses the lock stands down.
+  Telegram actions, escalation, digest, retention, provider lifecycle and the
+  Kurier watchdog now start under the supervisor too, on the active instance
+  only (ADR-0007). A standby refuses changes the active instance would
+  have to reload — inputs, variables, rules, config import, packs, an
+  incident's manual resolve — with 503 `instance_standby`, and never starts
+  an input. The lock's connection comes from an engine of its own, outside
+  the application's connection pool.
+
+- **A supervisor for the essential components** (`app/core/supervisor.py`):
+  the input manager, rule engine, scheduler and delivery worker are started
+  under it. A failed start is retried (1 s → 60 s, for 10 min) instead of
+  leaving the service running without that component; a dead task is
+  restarted; the rule engine is restarted when its loop has not come round
+  for 300 s. At most 5 restarts per component in 30 min — then it is given
+  up, and with the new `ALERTD_EXIT_ON_COMPONENT_FAILURE` (default `true`) the
+  process ends itself cleanly so it is started afresh. Every step is a
+  `component` system event (activity log, operations report) and counted in
+  `alertd_component_restarts_total`. Also fixed: an input manager whose first
+  start failed could never be started again. A delivery worker whose task died
+  with an exception is restarted like any dead task (its stop re-raised the
+  exception, and the supervisor gave it up at once). Readiness counts the same
+  components as essential: a dead or given-up input manager or scheduler now
+  fails it (503) too, with `component_start_failed` / `component_gave_up`.
+
+- **Operations report — `GET /v1/reports/operations?days=7`** (scope `read`)
+  and `scripts/ops_report.py` (Markdown). Answers, from the database alone:
+  what should have alerted (each rule firing matched to its notification row,
+  the ones without a row listed), what was sent (per channel: deliveries,
+  retries, attempt outcomes, p95 / max duration, last error) and what stayed
+  undelivered or without data (failed and overdue deliveries, input outages
+  with their length, rules in `no_data`). What the production week audit of
+  2026-11-21 did by hand. Each notification row is matched to one firing at
+  most (per instance — the one recorded with the row, also after the rule's
+  `for_each` changed); an outage that began before the
+  window and is still open is listed; a section read from a capped query is
+  named in `truncated`.
+
+### Fixed
+
+- **Cron schedules around a clock change.** A fixed hour in the repeated hour
+  fires once, an every-hour expression in both passes, and no occurrence is
+  computed twice or backwards. An invalid cron of one scheduled variable no
+  longer stops the others, and is refused on save.
+- A schedule whose late tick merges missed occurrences says so in the log.
+- A digest is no longer held back by an unrelated alert or a test of the same
+  type, and no longer counts tests or earlier digests.
+- An anomaly threshold counts the value that reaches it, and a cold start
+  never begins part-way to a fire.
+- Changing a wildcard aggregate's source, path or type drops the members read
+  the old way; its "too many members" warning clears when there is room again.
+- A provider receipt that arrives after the acknowledgement is cancelled too.
+- A stop waits for the activity-log batch being written, and counts one it had
+  to give up.
+- The demo's publisher waits for the broker instead of stopping for good.
+
+- **Every new episode of a throttled rule leaves a log row.** A plain rule
+  whose earlier fire was throttled was dropped without a trace when it fired
+  again inside the template's `min_repeat_min` — also when its condition had
+  gone false and come back, i.e. a new episode. Inside the idempotency window
+  the dispatcher also merged such an episode into the earlier throttled row.
+  Now a new occurrence is logged as `throttled` (with its own row); a
+  condition that simply stays true still logs once. Found in the production
+  week audit: 13 of 43 firing transitions had no notification row.
+- **A rule's `updated_at` changes only when the rule is edited.** The
+  engine's bookkeeping writes (`last_evaluated_at`, `last_fired_at`, the
+  eval-error counters, `fire_count_lifetime`) bumped it, so in production
+  every rule looked edited within the last minute.
+- **Changing only a variable's `stale_after_sec` keeps its value.** The
+  edit dropped the cached value like a rebind, and a retained MQTT value is
+  not resent to an unchanged subscription: on 2026-11-21 raising the backup
+  heartbeat's window blanked it until the next daily publish, and the backup
+  rule (`var_age(...) > 93600`) sent a false alert. The value now keeps the
+  time it arrived, under the new window; a real rebind (topic, `json_path`,
+  type, input) still drops it.
+- **Short input outages are recorded.** An MQTT or HTTP-poll input now
+  reports a lost or restored link the moment it happens; before, the input
+  manager sampled health every 15 s, so a broker drop that reconnected
+  within a second never reached the activity log (`system_events` had two
+  rows in a week of production). The event that ends an outage says how long
+  it lasted, and input events now carry the input's id.
+- **An edit of a wildcard aggregate keeps its members.** Changing an
+  aggregate over `site/+/power` (even only its staleness window) kept the
+  members whose topic equalled the pattern — none — so its value vanished
+  until every member published again. Members are now matched to the pattern.
+- **A deadlock no longer costs the retention sweep an hour.** A MySQL
+  deadlock or lock wait rolls the sweep back whole; it is now run again at
+  once, up to three times (`alertd_retention_runs_total{result="retried"}`).
+  Seen once in production on 2026-11-22.
+
 ## [Unreleased]
 
 ### Behaviour changes
@@ -329,6 +490,71 @@ adheres to [Semantic Versioning](https://semver.org/).
   status; it now reads it at sign-in and stops polling at sign-out. The login
   page no longer has a version to show (1.2.0 keeps it from anonymous
   callers).
+
+## [1.2.1] — 2027-01-02
+
+A security release: 1.2.0 on a minimal base image, with the same Python package
+versions, plus fixes already proven in the 1.3 candidates. CRITICAL vulnerabilities go from 4 to 0 and HIGH
+from 46 to 6, none of which has a fix ([KLOPOT-CVE.md](KLOPOT-CVE.md)). The
+API, the configuration, the environment variables and the schema (`0043`) are
+unchanged. Released without a candidate: it is a security fix, and the
+application fixes have run in production as part of 1.3.0-rc.12.
+
+### Upgrade notes
+
+- **The image has no shell.** `docker exec … sh`, a `CMD-SHELL` health check
+  of your own and a derived image's shell-form `RUN` or `#!/bin/sh` script no
+  longer work. Use `python` (`docker compose exec alertd python …` works as
+  before), the exec form, and `#!/opt/venv/bin/python` for a script. There is
+  no `/usr/bin/env` either.
+  `/usr/local/bin/python` and `python` on `PATH` stay as in 1.2.0, so a
+  Python launcher in a derived image works unchanged; the build checks both.
+- **No package manager or pip.** To add something, copy it from a build stage.
+- `/app` and `/opt/venv` belong to root and are read-only to the process. It
+  still runs as `app` (1000:1000) and with any other `--user`.
+- CPython comes without the modules `sqlite3`, `dbm`, `curses`, `readline`,
+  `crypt` and `tkinter`; Klopot uses none of them.
+- **If you start gunicorn with your own arguments**, use
+  `--worker-class app.worker.KlopotWorker` instead of
+  `uvicorn.workers.UvicornWorker` (which still works) to get the stop fix below,
+  and on a read-only root filesystem add `--worker-tmp-dir /dev/shm`.
+
+### Security
+
+- The image is distroless Debian 13 with the official CPython 3.12.16, its
+  bases pinned by digest. Perl, util-linux, PAM, krb5, sqlite and every setuid
+  file are gone.
+- CI scans every build (`scripts/scan_image.sh`, Grype pinned by digest) and
+  fails on a CRITICAL or HIGH vulnerability that has a fix.
+- The published image carries an SBOM (SPDX) and a signed provenance
+  attestation.
+- The backup script passes the database password through the environment, no
+  longer as an argument that `ps` shows.
+- Responses no longer carry a `Server: uvicorn` header.
+
+### Fixed
+
+- The demo's publisher no longer stops for good when its first message finds
+  the broker still starting.
+- **Two rules that use the same template with the same values no longer hide
+  each other's alert.** De-duplication is now per rule.
+- **A stop no longer hangs on a client that keeps a TLS connection open.** It
+  took 30 s and ended in a kill that skipped the application's own shutdown;
+  it now waits 4 s for clients, then shuts down in order.
+- The notifications of an episode that is still open are kept past the
+  retention period: its history stays, and a repeat is not announced again.
+- A delivery held by a channel's rate limit goes out when its slot frees, not
+  at the next 30 s retry.
+- An activity-log batch hit by a database deadlock is retried instead of lost,
+  and a lasting loss is counted.
+- Behind a TLS proxy in `ALERTD_TRUSTED_PROXY_CIDRS`, redirects keep `https`.
+- The restore drill waits for the real MySQL server instead of its first-boot
+  one, and no longer reports a good backup as broken.
+
+### Changed
+
+- Dependencies are installed from `requirements.lock`, with exact versions and
+  hashes — the ones 1.2.0 shipped. `scripts/lock_deps.sh` regenerates it.
 
 ## [1.2.0] — 2026-11-16
 

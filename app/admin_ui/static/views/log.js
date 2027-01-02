@@ -6,14 +6,16 @@ import { useUrlFilters } from "../lib/router.js";
 import { api, getAll } from "../lib/api.js";
 import { lookup } from "../lib/lookup.js";
 import { toast } from "../lib/toast.js";
+import { useGuard, useRowBusy } from "../lib/action.js";
 import { openStream } from "../lib/ws.js";
 import { makeCoalescer, makeSingleFlight } from "../lib/coalesce.js";
-import { Drawer, Pager, Spinner, Empty, ErrorState, StaleBanner, Json, LiveStatus } from "../lib/ui.js";
+import { AckButton, Drawer, FilterBar, Pager, Spinner, Empty, ErrorState, StaleBanner, Json, LiveStatus } from "../lib/ui.js";
 import { fmtDateTime, fmtRelative } from "../lib/format.js";
 import { responseMatchesSelection } from "../lib/select_guard.js";
 import { t } from "../lib/i18n.js";
 import { sevLabel, reasonLabel } from "../lib/labels.js";
 import { AttemptList } from "./activity.js";
+import { AlertExplanation } from "./log_trace.js";
 
 const LIMIT = 50;
 const SEVERITIES = ["info", "warning", "critical"];
@@ -129,6 +131,7 @@ export function LogView({ query }) {
 
   const items = data?.items || [];
   const hasFilters = Object.values(filters).some(Boolean);
+  const foldedFilters = [filters.type, filters.severity, filters.status, filters.ack, filters.is_test].filter(Boolean).length;
 
   // Refs so the long-lived WS callback sees current state without being
   // torn down on every filter/offset change.
@@ -167,10 +170,11 @@ export function LogView({ query }) {
   }, [live]);
 
 
-  async function ack(row) {
-    try { await api.post(`/v1/log/${encodeURIComponent(row.id)}/ack`); toast.ok(t("log.toastAcknowledged")); load(); }
-    catch (e) { toast.error(e); }
-  }
+  const [acking, runAck] = useRowBusy();
+  const ack = (row) => runAck(row.id, async () => {
+    try { await api.post(`/v1/log/${encodeURIComponent(row.id)}/ack`); toast.ok(t("log.toastAcknowledged")); load(); return true; }
+    catch (e) { toast.error(e); return false; }
+  });
 
   return html`<div>
     <div class="page-head">
@@ -184,7 +188,10 @@ export function LogView({ query }) {
       </div>
     </div>
 
-    <div class="card filters">
+    <${FilterBar} active=${foldedFilters} search=${html`
+      <input class="grow" aria-label=${t("log.searchLog")} placeholder=${t("log.searchPlaceholder")} value=${filters.search}
+             onInput=${(e) => setFilter("search", e.target.value)} />
+      ${hasFilters ? html`<button class="btn sm ghost" onClick=${resetFilters}>${t("log.clear")}</button>` : null}`}>
       <input list="log-types" aria-label=${t("log.filterByType")} placeholder=${t("log.typePlaceholder")} value=${filters.type} onInput=${(e) => setFilter("type", e.target.value)} />
       <datalist id="log-types">${types.map((t) => html`<option key=${t} value=${t}></option>`)}</datalist>
       <select aria-label=${t("log.filterBySeverity")} value=${filters.severity} onChange=${(e) => setFilter("severity", e.target.value)}>
@@ -201,10 +208,7 @@ export function LogView({ query }) {
       <select aria-label=${t("log.filterByTest")} value=${filters.is_test} onChange=${(e) => setFilter("is_test", e.target.value)}>
         <option value="">${t("log.realAndTest")}</option><option value="false">${t("log.realOnly")}</option><option value="true">${t("log.testOnly")}</option>
       </select>
-      <input class="grow" aria-label=${t("log.searchLog")} placeholder=${t("log.searchPlaceholder")} value=${filters.search}
-             onInput=${(e) => setFilter("search", e.target.value)} />
-      ${hasFilters ? html`<button class="btn sm ghost" onClick=${resetFilters}>${t("log.clear")}</button>` : null}
-    </div>
+    <//>
 
     ${live && newCount > 0 ? html`<button class="btn sm new-banner" onClick=${load}>
       ↑ ${t(newCount > 1 ? "log.newAlertsBanner" : "log.newAlertBanner", { n: newCount })}</button>` : null}
@@ -231,7 +235,7 @@ export function LogView({ query }) {
           <td><${StatusBadge} r=${r} /></td>
           <td onClick=${(e) => e.stopPropagation()}>
             ${!r.acknowledged_at && !r.suppressed_reason
-              ? html`<button class="btn sm" onClick=${() => ack(r)}>${t("log.ack")}</button>` : null}</td>
+              ? html`<${AckButton} busy=${acking.has(r.id)} onClick=${() => ack(r)} label=${t("log.ack")} />` : null}</td>
         </tr>`)}</tbody>
       </table>`}
       ${data ? html`<div style="padding:10px 14px"><${Pager} offset=${data.offset} limit=${data.limit} total=${data.total} onPage=${setOffset} /></div>` : null}
@@ -246,6 +250,9 @@ function WhyFiredDrawer({ row, onClose, onChanged }) {
   const [full, setFull] = useState(null);
   const [detailErr, setDetailErr] = useState(null);
   const [retry, setRetry] = useState(0);
+  const [snoozed, setSnoozed] = useState(null);   // {row, id, hours} — what the last snooze press made
+  const [acting, guard] = useGuard();
+  const act = (fn) => guard(async () => { try { await fn(); } catch (e) { toast.error(e); } });
   useEffect(() => {
     setFull(null); setDetailErr(null);
     if (!row) return undefined;
@@ -268,18 +275,30 @@ function WhyFiredDrawer({ row, onClose, onChanged }) {
   // the selection identity — so they can never act on a stale response (V12).
   const r = full || row;
 
-  async function ack() {
-    try { await api.post(`/v1/log/${encodeURIComponent(row.id)}/ack`); toast.ok(t("log.toastAcknowledged")); onChanged?.(); onClose(); }
-    catch (e) { toast.error(e); }
-  }
-  async function snoozeType(hours) {
-    try {
-      await api.post("/v1/snooze", { scope: "type", target: row.type, until: isoInHours(hours), reason: `from log ${row.id}` });
-      toast.ok(t("log.toastSnoozed", { type: row.type, hours })); onChanged?.();
-    } catch (e) { toast.error(e); }
-  }
+  const ack = () => act(async () => {
+    await api.post(`/v1/log/${encodeURIComponent(row.id)}/ack`);
+    toast.ok(t("log.toastAcknowledged")); onChanged?.(); onClose();
+  });
+  const snoozeType = (hours) => act(async () => {
+    const made = await api.post("/v1/snooze", { scope: "type", target: row.type, until: isoInHours(hours), reason: `from log ${row.id}` });
+    setSnoozed({ row: row.id, id: made.id, hours }); onChanged?.();
+  });
+  const undoSnooze = () => act(async () => {
+    await api.del(`/v1/snooze/${encodeURIComponent(snoozed.id)}`);
+    setSnoozed(null); toast.ok(t("log.toastSnoozeUndone")); onChanged?.();
+  });
 
-  return html`<${Drawer} open=${!!row} title=${r.title} onClose=${onClose}>
+  // The snooze buttons turn into what they did, with its undo, in place.
+  const footer = html`
+    ${!r.acknowledged_at && !r.suppressed_reason ? html`<button class="btn primary sm" disabled=${acting} onClick=${ack}>${t("log.acknowledge")}</button>` : null}
+    <span class="spacer"></span>
+    <span class="foot-group" role="status">${snoozed?.row === row.id
+      ? html`<span class="small">${t("log.toastSnoozed", { type: row.type, hours: snoozed.hours })}</span>
+        <button class="btn sm" disabled=${acting} onClick=${undoSnooze}>${t("common.undo")}</button>`
+      : html`<span class="muted small">${t("log.snoozeType")}</span>
+        ${[1, 8, 24].map((h) => html`<button key=${h} class="btn sm" disabled=${acting} onClick=${() => snoozeType(h)}>${h}h</button>`)}`}</span>`;
+
+  return html`<${Drawer} open=${!!row} title=${r.title} onClose=${onClose} footer=${footer}>
     <div class="why">
       ${detailErr ? html`<${StaleBanner} error=${detailErr} label=${t("common.detailError")}
         onRetry=${() => setRetry((n) => n + 1)} />` : null}
@@ -289,6 +308,7 @@ function WhyFiredDrawer({ row, onClose, onChanged }) {
         <${StatusBadge} r=${r} />
       </div>
       ${r.message ? html`<p class="why-msg">${r.message}</p>` : null}
+      <${AlertExplanation} id=${row.id} refresh=${retry} />
 
       <dl class="kv">
         ${r.incident_id ? html`<dt>${t("incidents.singular")}</dt><dd><a href=${`#/incidents/${encodeURIComponent(r.incident_id)}`}>${r.incident_id}</a> · ${t(r.incident_event === "resolved" ? "incidents.eventResolved" : "incidents.eventFiring")}</dd>` : null}
@@ -311,14 +331,6 @@ function WhyFiredDrawer({ row, onClose, onChanged }) {
       <${AttemptTimeline} notificationId=${r.id} refresh=${retry} />
 
       ${r.vars_payload ? html`<h3 class="why-h">${t("log.variables")}</h3><${Json} value=${r.vars_payload} />` : null}
-
-      <div class="why-actions">
-        ${!r.acknowledged_at && !r.suppressed_reason ? html`<button class="btn primary sm" onClick=${ack}>${t("log.acknowledge")}</button>` : null}
-        <span class="muted small">${t("log.snoozeType")}</span>
-        <button class="btn sm" onClick=${() => snoozeType(1)}>1h</button>
-        <button class="btn sm" onClick=${() => snoozeType(8)}>8h</button>
-        <button class="btn sm" onClick=${() => snoozeType(24)}>24h</button>
-      </div>
     </div>
   </${Drawer}>`;
 }

@@ -130,6 +130,23 @@ const LABEL_KEY_BY_PATH = Object.fromEntries(
   NAV.flatMap((g) => g.items).map((it) => [it.path, it.labelKey]),
 );
 
+// Menu groups folded away, remembered on this device. System — set up once,
+// visited rarely — starts folded; the group of the current page is always open.
+const NAV_KEY = "alertd.navClosed";
+function useClosedGroups() {
+  const [closed, setClosed] = useState(() => {
+    try { const v = JSON.parse(localStorage.getItem(NAV_KEY)); if (Array.isArray(v)) return new Set(v); } catch { /* first visit, or storage blocked */ }
+    return new Set(["navGroup.system"]);
+  });
+  const toggle = (key) => {
+    const next = new Set(closed);
+    if (!next.delete(key)) next.add(key);
+    setClosed(next);
+    try { localStorage.setItem(NAV_KEY, JSON.stringify([...next])); } catch { /* not remembered */ }
+  };
+  return [closed, toggle];
+}
+
 function Shell({ user, health, healthError, refreshHealth, version, onLogout, refreshMe, lang, onLangChange }) {
   const route = useRoute();
   const [family, setFamily] = useState(readFamily);
@@ -164,6 +181,7 @@ function Shell({ user, health, healthError, refreshHealth, version, onLogout, re
     focusNewPage();
   }, [current, lang]);
 
+  const [closedNav, toggleNav] = useClosedGroups();
   const isActive = (p) => route.path === p || route.path.startsWith(p + "/");
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   // Global search: Ctrl+K / ⌘K anywhere, or the search button.
@@ -210,14 +228,15 @@ function Shell({ user, health, healthError, refreshHealth, version, onLogout, re
         </button>
       </div>
       <nav class="nav" id="nav-menu">
-        ${NAV.map((g) => html`<div class="nav-group" key=${g.titleKey}>
-          <div class="nav-title">${t(g.titleKey)}</div>
-          ${g.items.map((it) => html`<a key=${it.path} href=${"#" + it.path}
+        ${NAV.map((g) => { const open = !closedNav.has(g.titleKey) || g.items.some((it) => isActive(it.path)); return html`<div class="nav-group" key=${g.titleKey}>
+          <button type="button" class="nav-title" aria-expanded=${open ? "true" : "false"} onClick=${() => toggleNav(g.titleKey)}>
+            ${t(g.titleKey)}<span class="caret" aria-hidden="true">${open ? "▾" : "▸"}</span></button>
+          ${open && g.items.map((it) => html`<a key=${it.path} href=${"#" + it.path}
               aria-current=${isActive(it.path) ? "page" : undefined}
               class=${isActive(it.path) ? "active" : ""}>
             ${t(it.labelKey)}${it.soon ? html`<span class="soon">${it.soon}</span>` : null}
           </a>`)}
-        </div>`)}
+        </div>`; })}
         ${prefs("menu")}
       </nav>
       ${version ? html`<button class="ver-btn" onClick=${() => setWhatsNewOpen(true)}>
