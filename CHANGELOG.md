@@ -22,6 +22,8 @@ application fixes have run in production as part of 1.3.0-rc.12.
   longer work. Use `python` (`docker compose exec alertd python …` works as
   before), the exec form, and `#!/opt/venv/bin/python` for a script. There is
   no `/usr/bin/env` either.
+  `/usr/local/bin/python` and `python` on `PATH` stay as in 1.2.0, so a
+  Python launcher in a derived image works unchanged; the build checks both.
 - **No package manager or pip.** To add something, copy it from a build stage.
 - `/app` and `/opt/venv` belong to root and are read-only to the process. It
   still runs as `app` (1000:1000) and with any other `--user`.

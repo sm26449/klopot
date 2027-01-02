@@ -10,7 +10,9 @@ import ctypes
 import importlib
 import os
 import pkgutil
+import shutil
 import ssl
+import subprocess
 import sys
 import sysconfig
 from pathlib import Path
@@ -43,6 +45,12 @@ def main() -> int:
     ZoneInfo("Europe/Bucharest")
     if not ssl.create_default_context().get_ca_certs():
         failed.append("no CA certificates in the default TLS context")
+    # Derived images rely on both: a launcher that starts with
+    # #!/usr/local/bin/python, and "python" found by name in the venv.
+    if subprocess.run(["/usr/local/bin/python", "-c", "import json, ssl, urllib.request"]).returncode:
+        failed.append("/usr/local/bin/python does not run")
+    if shutil.which("python") != "/opt/venv/bin/python":
+        failed.append(f"python on PATH is {shutil.which('python')}, not the venv's")
     for line in failed:
         print(line, file=sys.stderr)
     return 1 if failed else 0
