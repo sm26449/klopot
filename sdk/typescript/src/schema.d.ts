@@ -2473,7 +2473,7 @@ export interface components {
             status: "ok" | "degraded" | "down";
             /**
              * Version
-             * @default 1.3.0-rc.12
+             * @default 1.4.0-rc.1
              */
             version: string;
         };
@@ -4475,7 +4475,7 @@ export interface components {
             service: string;
             /**
              * Version
-             * @default 1.3.0-rc.12
+             * @default 1.4.0-rc.1
              */
             version: string;
         };
