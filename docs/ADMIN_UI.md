@@ -31,11 +31,12 @@ before touching `app/admin_ui/static/`.
 | `lib/api.js` | `api.get/post/patch/put/del`, error normalisation (`ApiError`), events |
 | `lib/router.js` | Hash router (`#/rules/42?x=y` → path, params, query), nav guard, `useUrlFilters` |
 | `lib/loader.js` | `useLoader` — debounced, abortable list loads with `error` (A28, UX-006) |
-| `lib/ui.js` | `Drawer`, `Modal`, `ConfirmModal`, `DangerConfirm`, `Spinner`, `Empty`, `ErrorState`, `StaleBanner`, `ListMeta`, `Pager`, `KindHelp`, `DraftBanner`, `useDirty`, `LiveStatus` |
+| `lib/ui.js` | `Drawer`, `Modal`, `ConfirmModal`, `DangerConfirm`, `Spinner`, `Empty`, `ErrorState`, `StaleBanner`, `ListMeta`, `Pager`, `FilterBar`, `AckButton`, `KindHelp`, `DraftBanner`, `useDirty`, `LiveStatus` |
 | `lib/dialog.js` | Dialog stack: focus move/trap/return and top-only Escape (`useDialog`) |
 | `lib/form.js` | Fields generated from `/v1/meta/kinds`, server 422 → per-field errors, `TagInput`, secrets |
 | `lib/draft.js` | Unsaved-draft recovery after a session expiry (UX-007) |
-| `lib/action.js` | `useGuard` — one-at-a-time side-effect buttons (UX-016) |
+| `lib/action.js` | `useGuard` — one-at-a-time side-effect buttons (UX-016); `useRowBusy` — Ack buttons in a list |
+| `lib/live.js` | `useLiveRefresh` — keeps a page current without a Refresh click |
 | `lib/select_guard.js` | Ignore out-of-order detail responses (V12) |
 | `lib/coalesce.js` | Trailing coalesced trigger for live feeds (UX-012) |
 | `lib/ws.js` | Reconnecting WebSocket for `/v1/stream/*` |
@@ -330,6 +331,26 @@ const [data, loading, reload, error] = useLoader((signal) => api.get("/v1/rules"
   "there is nothing". A view's own main list shows `ErrorState` instead.
 - Server-side filters for anything an API user would also want; client-side
   only for presentation (grouping, collapse).
+
+### Acting on what waits (since 1.4)
+
+- **Urgent first.** On the dashboard the unacknowledged criticals come before
+  any number while there are some; parts that are fine fold into one line, a
+  part in trouble is always shown.
+- **Current by itself.** `lib/live.js` `useLiveRefresh(reload)`: on a fire, a
+  reconnect, when the tab is shown, and once a minute. A failed background
+  refresh keeps the last good data.
+- **Answer the press at once.** Ack in a row is `AckButton` + `useRowBusy`
+  (`lib/action.js`): disabled with ✓ before the server replies, one request
+  per row, given back if it fails (`fn` returns `false`).
+- **Actions stay in sight.** A drawer's main actions go in `footer`, which does
+  not scroll. Something that can be undone offers it in place (snooze → Undo).
+- **Filters** are a `FilterBar`: on a phone they fold behind one button with
+  the number in use; `search` stays visible.
+- **Menu groups** fold (`alertd.navClosed` in localStorage); System starts
+  folded, and the group of the current page is always open.
+- **Motion** is 140 ms and only on what a press opened or changed
+  (`ease-open`); `prefers-reduced-motion` turns it off.
 
 ### Empty lists
 

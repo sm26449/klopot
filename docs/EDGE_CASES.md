@@ -162,12 +162,12 @@ DST transitions (e.g. EET ↔ EEST in Europe/Bucharest):
   22:00–07:00 wall-clock; the missing hour 03:00–04:00 simply
   doesn't exist.
 - "Fall back" (gain an hour at 04:00): a schedule firing at 03:30
-  on that night fires ONCE (we use the first occurrence
-  semantically). Quiet hours that span the doubled hour treat
+  on that night fires ONCE, in the first pass; an expression that
+  runs every hour (`30 * * * *`) fires in both passes. Quiet hours that span the doubled hour treat
   both occurrences as in-window.
 
 Implementation uses `zoneinfo` (stdlib in Python 3.9+) with the
-TZ database that ships with the python:3.12-slim image.
+TZ database in the image.
 
 ---
 

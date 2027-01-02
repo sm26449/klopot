@@ -143,7 +143,7 @@ test("phone · log: filters fold behind one button that counts them", async () =
   await go(page, "log?severity=critical");
   const toggle = page.locator(".filters-toggle");
   assert.match(await toggle.textContent(), /\(1\)/);
-  const severity = page.getByLabel(/severity/i).first();
+  const severity = page.locator(".filters-more select").first();
   assert.equal(await severity.isVisible(), false);
   await toggle.click();
   assert.equal(await until(() => severity.isVisible()), true);

@@ -8,6 +8,24 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **The minimal image of 1.2.1** ([KLOPOT-CVE.md](KLOPOT-CVE.md)): distroless,
+  no shell, no package manager, root-owned application files — its upgrade
+  notes apply here too. Every build is scanned, and the image is published by
+  the digest that was scanned.
+- **A missing value is never read as "false" by a whole condition.**
+  `device.on` alone, or `a.alarm OR b.alarm` with `a.alarm` missing and
+  `b.alarm` false, is now `no_data` (an explicit default, `a.alarm OR false`,
+  still decides). Before, an open incident closed as recovered when its
+  telemetry disappeared.
+- **Admin UI: what needs a person comes first.** Unacknowledged criticals move
+  above every number and the page keeps itself current; components that are
+  fine fold into one line. Acknowledge answers the press at once, everywhere,
+  and is offered in each incident row. An alert's actions stay in sight under
+  its details, and a snooze made there can be undone in place. The menu's
+  System group starts folded (remembered per device). On a phone the filters
+  fold behind one button that counts them, incidents are compact cards, and
+  dashboard links are full-size touch targets.
+
 - **The image installs pinned dependencies.** `requirements.lock` holds the
   exact version and hashes of every runtime dependency (63 packages; the first
   lock is exactly what 1.3.0-rc.11 runs) and the Dockerfile installs it with
@@ -96,6 +114,22 @@ adheres to [Semantic Versioning](https://semver.org/).
   named in `truncated`.
 
 ### Fixed
+
+- **Cron schedules around a clock change.** A fixed hour in the repeated hour
+  fires once, an every-hour expression in both passes, and no occurrence is
+  computed twice or backwards. An invalid cron of one scheduled variable no
+  longer stops the others, and is refused on save.
+- A schedule whose late tick merges missed occurrences says so in the log.
+- A digest is no longer held back by an unrelated alert or a test of the same
+  type, and no longer counts tests or earlier digests.
+- An anomaly threshold counts the value that reaches it, and a cold start
+  never begins part-way to a fire.
+- Changing a wildcard aggregate's source, path or type drops the members read
+  the old way; its "too many members" warning clears when there is room again.
+- A provider receipt that arrives after the acknowledgement is cancelled too.
+- A stop waits for the activity-log batch being written, and counts one it had
+  to give up.
+- The demo's publisher waits for the broker instead of stopping for good.
 
 - **Every new episode of a throttled rule leaves a log row.** A plain rule
   whose earlier fire was throttled was dropped without a trace when it fired
@@ -456,6 +490,71 @@ adheres to [Semantic Versioning](https://semver.org/).
   status; it now reads it at sign-in and stops polling at sign-out. The login
   page no longer has a version to show (1.2.0 keeps it from anonymous
   callers).
+
+## [1.2.1] — 2027-01-02
+
+A security release: 1.2.0 on a minimal base image, with the same Python package
+versions, plus fixes already proven in the 1.3 candidates. CRITICAL vulnerabilities go from 4 to 0 and HIGH
+from 46 to 6, none of which has a fix ([KLOPOT-CVE.md](KLOPOT-CVE.md)). The
+API, the configuration, the environment variables and the schema (`0043`) are
+unchanged. Released without a candidate: it is a security fix, and the
+application fixes have run in production as part of 1.3.0-rc.12.
+
+### Upgrade notes
+
+- **The image has no shell.** `docker exec … sh`, a `CMD-SHELL` health check
+  of your own and a derived image's shell-form `RUN` or `#!/bin/sh` script no
+  longer work. Use `python` (`docker compose exec alertd python …` works as
+  before), the exec form, and `#!/opt/venv/bin/python` for a script. There is
+  no `/usr/bin/env` either.
+  `/usr/local/bin/python` and `python` on `PATH` stay as in 1.2.0, so a
+  Python launcher in a derived image works unchanged; the build checks both.
+- **No package manager or pip.** To add something, copy it from a build stage.
+- `/app` and `/opt/venv` belong to root and are read-only to the process. It
+  still runs as `app` (1000:1000) and with any other `--user`.
+- CPython comes without the modules `sqlite3`, `dbm`, `curses`, `readline`,
+  `crypt` and `tkinter`; Klopot uses none of them.
+- **If you start gunicorn with your own arguments**, use
+  `--worker-class app.worker.KlopotWorker` instead of
+  `uvicorn.workers.UvicornWorker` (which still works) to get the stop fix below,
+  and on a read-only root filesystem add `--worker-tmp-dir /dev/shm`.
+
+### Security
+
+- The image is distroless Debian 13 with the official CPython 3.12.16, its
+  bases pinned by digest. Perl, util-linux, PAM, krb5, sqlite and every setuid
+  file are gone.
+- CI scans every build (`scripts/scan_image.sh`, Grype pinned by digest) and
+  fails on a CRITICAL or HIGH vulnerability that has a fix.
+- The published image carries an SBOM (SPDX) and a signed provenance
+  attestation.
+- The backup script passes the database password through the environment, no
+  longer as an argument that `ps` shows.
+- Responses no longer carry a `Server: uvicorn` header.
+
+### Fixed
+
+- The demo's publisher no longer stops for good when its first message finds
+  the broker still starting.
+- **Two rules that use the same template with the same values no longer hide
+  each other's alert.** De-duplication is now per rule.
+- **A stop no longer hangs on a client that keeps a TLS connection open.** It
+  took 30 s and ended in a kill that skipped the application's own shutdown;
+  it now waits 4 s for clients, then shuts down in order.
+- The notifications of an episode that is still open are kept past the
+  retention period: its history stays, and a repeat is not announced again.
+- A delivery held by a channel's rate limit goes out when its slot frees, not
+  at the next 30 s retry.
+- An activity-log batch hit by a database deadlock is retried instead of lost,
+  and a lasting loss is counted.
+- Behind a TLS proxy in `ALERTD_TRUSTED_PROXY_CIDRS`, redirects keep `https`.
+- The restore drill waits for the real MySQL server instead of its first-boot
+  one, and no longer reports a good backup as broken.
+
+### Changed
+
+- Dependencies are installed from `requirements.lock`, with exact versions and
+  hashes — the ones 1.2.0 shipped. `scripts/lock_deps.sh` regenerates it.
 
 ## [1.2.0] — 2026-11-16
 
