@@ -393,3 +393,21 @@ async def test_resolution_racing_an_inflight_delivery_has_no_lock_inversion(scen
     assert (await read_all(Incident))[0].state == "resolved"
     firing = [r for r in await read_all(NotificationLog) if r.incident_event == "firing"][0]
     assert firing.delivery_status == DeliveryStatus.sent
+
+
+async def test_an_episode_open_longer_than_retention_still_announces_its_end(scenario):
+    # CR-01: retention deleted the firing notice of a long-open episode, and
+    # a repeat of an external one was then announced again.
+    from app.core.retention import RetentionService
+
+    engine, rule_id = scenario
+    original = await open_problem(scenario)
+    async with get_session_factory()() as session:
+        for log in (await session.execute(select(NotificationLog))).scalars():
+            log.fired_at = utc_now() - timedelta(days=400)
+        await session.commit()
+    await RetentionService()._sweep()
+    assert [log.incident_id for log in await read_all(NotificationLog)] == [original.id], "kept while open"
+    await evaluate(engine, rule_id, 70)
+    await evaluate(engine, rule_id, 70)
+    assert {r.incident_event for r in await read_all(NotificationLog)} == {"firing", "resolved"}
