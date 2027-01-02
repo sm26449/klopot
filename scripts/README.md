@@ -20,7 +20,8 @@
 | Script | Purpose |
 |--------|---------|
 | `check.sh` | **Everything CI runs, locally**: ruff, mypy baseline, pytest (SQLite), node tests, OpenAPI + SDK drift, gitleaks; `--mysql` adds the MySQL gate on a throwaway container, `--e2e` the browser tests. |
-| `scan_image.sh` | Vulnerability gate and SBOM for a built image (Grype + Syft, pinned by digest): `scripts/scan_image.sh <image> [report-dir]`; fails on a CRITICAL / HIGH that has a fix. CI runs it on every build; see `KLOPOT-CVE.md`. |
+| `scan_image.sh` | Vulnerability gate and SBOM for a built image (Grype + Syft, pinned by digest): `scripts/scan_image.sh <image> [report-dir]`; fails on a CRITICAL / HIGH that has a fix (the verdict is `scan_gate.py`). CI runs it on every build; see `KLOPOT-CVE.md`. |
+| `tag_image.sh` | CI's last publishing step: gives the scanned digest its tags and checks each one. |
 | `lock_deps.sh` / `check_lock.py` | Regenerate `requirements.lock` (`--upgrade` moves every pin) / fail when it no longer matches `pyproject.toml`. |
 | `image_selfcheck.py` | Run by the `Dockerfile`: every module and compiled extension loads in the trimmed image, or the build fails. |
 | `e2e.sh` | **Browser end-to-end tests** (`tests/e2e/*.e2e.mjs`, Playwright): builds the image, starts a throwaway fresh install (MySQL 8 + app on a free port), runs first login, every page in EN + RO, a phone viewport and the editors. `--no-build`, `--keep`, `E2E_ONLY=<substring>`. |
