@@ -32,6 +32,8 @@ from ..db import get_session
 from ..db.models import Input, Variable
 from ..inputs import REGISTRY, BaseInput
 from ..schemas.common import VariableSource
+from ..utils.cron import cron_next_utc
+from ..utils.time import utc_now
 from .staleness import effective_stale_after_sec
 from .state_cache import StateCache, get_state_cache
 from .variable_resolver import VariableResolver, VarMapping
@@ -441,6 +443,12 @@ def dry_compile_variable(
             validate_expression(cfg["formula"])
         except ExpressionError as e:
             raise VariableConfigError(f"formula: {e}") from e
+
+    if str(getattr(source, "value", source)) == "schedule" and cfg.get("cron"):
+        try:
+            cron_next_utc(str(cfg["cron"]), utc_now(), ZoneInfo("UTC"))
+        except Exception as e:
+            raise VariableConfigError(f"cron: {e}") from e
 
     probe = Variable(
         name=name, source=source, config=cfg, input_id=input_id

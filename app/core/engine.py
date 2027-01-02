@@ -388,6 +388,13 @@ class RuleEngine:
                             # instance's own message is on its row.
                             lee = ist.last_eval_error if ist else None
                             cee = cee if lee and not lee.startswith(eval_module.MISSING_INPUT_PREFIX) else 0
+                        # Enabled with the count that had disabled it: someone
+                        # re-enabled it, so it gets a full new run of attempts.
+                        # (The kept count was past the limit, and the rule was
+                        # never disabled again.)
+                        limit = get_settings().eval_error_disable_threshold
+                        if 0 < limit <= cee:
+                            cee = 0
                         # Only real errors count; a missing-input gap
                         # leaves the counter at 0, so it opens no event.
                         eeo = cee > 0
@@ -594,7 +601,7 @@ class RuleEngine:
                 )
             disable_threshold = get_settings().eval_error_disable_threshold
             if (disable_threshold > 0
-                    and rt.consecutive_eval_errors == disable_threshold):
+                    and rt.consecutive_eval_errors >= disable_threshold):
                 # Closes the silent-failure class that bit us twice
                 # (2026-05-15 sunset namespace drop, 2026-05-24 thermal v5
                 # cutover). A rule that can't evaluate for N ticks is more

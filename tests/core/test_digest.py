@@ -14,13 +14,14 @@ from app.db.models import (
 from app.utils.time import utc_now
 
 
-def _row(id_: str, *, type_: str = "t1", suppressed=None, age_h: int = 1):
+def _row(id_: str, *, type_: str = "t1", suppressed=None, age_h: int = 1, source: str | None = None):
     return NotificationLog(
         id=id_,
         type=type_,
         severity=Severity.warning,
         title="x",
         vars_payload={},
+        source=source,
         dispatched_to=[] if suppressed else ["ui_default"],
         failed_channels={},
         suppressed_reason=suppressed,
@@ -79,7 +80,7 @@ async def test_tick_skips_if_sent_recently(db_session):
 
     from app.config import get_settings
 
-    db_session.add(_row("prev", type_="daily_suppressed_digest", age_h=2))
+    db_session.add(_row("prev", type_="daily_suppressed_digest", age_h=2, source="digest"))
     await db_session.commit()
 
     svc = DigestService()

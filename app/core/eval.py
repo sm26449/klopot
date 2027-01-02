@@ -689,6 +689,26 @@ def _build_cache_helpers(state_cache: Any) -> dict[str, Any]:
 # ── Public surface ────────────────────────────────────────────────
 
 
+class _Evaluator(EvalWithCompoundTypes):  # type: ignore[misc]  # simpleeval has no stubs
+    """simpleeval with one change: ``a or b`` where ``a`` has no value and ``b``
+    is false is unknown (``None``), not false — the silent half may be true. An
+    explicit default (``a or false``, ``a or 0``) keeps its value."""
+
+    def _eval_boolop(self, node: ast.BoolOp) -> Any:
+        if not isinstance(node.op, ast.Or):
+            return super()._eval_boolop(node)
+        unknown = False
+        value: Any = False
+        for operand in node.values:
+            value = self._eval(operand)
+            if value:
+                return value
+            unknown = unknown or value is None
+        explicit = isinstance(node.values[-1], ast.Constant) or (
+            isinstance(node.values[-1], ast.Name) and node.values[-1].id in _LITERAL_NAMES)
+        return None if unknown and value is False and not explicit else value
+
+
 def make_evaluator(
     *,
     timezone: str = "UTC",
@@ -732,7 +752,7 @@ def make_evaluator(
     funcs.update(_build_cache_helpers(state_cache))
     funcs.update(build_functions(history))
 
-    e = EvalWithCompoundTypes(functions=funcs)
+    e = _Evaluator(functions=funcs)
     # Bound `**`, `*` and `%` at runtime — operand sizes come from the context
     # (e.g. `10 ** some_var`, `'x' * some_var`) and can't be caught by the static
     # AST check (audit A-01, P0-3).
@@ -805,6 +825,15 @@ def evaluate(
     budget = _alloc_left.set(_MAX_ALLOC)
     try:
         result = eva.eval(transformed)
+        waiting = missing + no_value
+        if result is None and waiting:
+            # The whole expression came out as an absent input (``device.on``,
+            # ``a or b``): unknown, not false — false would confirm a recovery
+            # and close an open incident when telemetry merely disappears.
+            return EvalResult(
+                value=None, ok=False, error=f"{MISSING_INPUT_PREFIX}{', '.join(waiting)}",
+                missing_vars=waiting, missing_input=True,
+            )
         return EvalResult(value=result, ok=True, missing_vars=missing or None)
     except (NameNotDefined, FunctionNotDefined) as e:
         return EvalResult(

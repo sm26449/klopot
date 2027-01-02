@@ -217,12 +217,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     except Exception:
         logger.exception("Retention service shutdown failed")
     try:
-        from .core.activity import get_activity_writer
-
-        await get_activity_writer().stop()  # writes what is still queued
-    except Exception:
-        logger.exception("Activity log writer shutdown failed")
-    try:
         from .core.schedule_service import get_schedule_service
 
         await get_schedule_service().stop()
@@ -246,6 +240,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await get_manager().stop()
     except Exception:
         logger.exception("Input manager shutdown failed")
+    try:
+        from .core.activity import get_activity_writer
+
+        await get_activity_writer().stop()  # after everything that records: writes what is queued
+    except Exception:
+        logger.exception("Activity log writer shutdown failed")
     try:
         from .channels.manager import get_channel_manager
 

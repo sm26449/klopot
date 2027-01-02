@@ -102,6 +102,9 @@ class DigestService:
                 await session.execute(
                     select(NotificationLog.id)
                     .where(NotificationLog.type == _TEMPLATE_TYPE)
+                    # Only the digest itself: a test of its template, or an
+                    # API fire of the type, must not replace today's digest.
+                    .where(NotificationLog.source == "digest", NotificationLog.is_test.is_(False))
                     .where(NotificationLog.fired_at >= cutoff)
                     .limit(1)
                 )
@@ -133,7 +136,7 @@ class DigestService:
                 await session.execute(
                     select(NotificationLog.suppressed_reason, func.count())
                     .where(NotificationLog.fired_at >= since)
-                    .where(NotificationLog.type != _TEMPLATE_TYPE)
+                    .where(NotificationLog.type != _TEMPLATE_TYPE, NotificationLog.is_test.is_(False))
                     .group_by(NotificationLog.suppressed_reason)
                 )
             ).all()
@@ -141,7 +144,7 @@ class DigestService:
                 await session.execute(
                     select(NotificationLog.delivery_status, func.count())
                     .where(NotificationLog.fired_at >= since)
-                    .where(NotificationLog.type != _TEMPLATE_TYPE)
+                    .where(NotificationLog.type != _TEMPLATE_TYPE, NotificationLog.is_test.is_(False))
                     .group_by(NotificationLog.delivery_status)
                 )
             ).all()
@@ -149,6 +152,7 @@ class DigestService:
                 await session.execute(
                     select(NotificationLog.type, func.count())
                     .where(NotificationLog.fired_at >= since)
+                    .where(NotificationLog.type != _TEMPLATE_TYPE, NotificationLog.is_test.is_(False))
                     .where(NotificationLog.suppressed_reason.is_not(None))
                     .group_by(NotificationLog.type)
                 )

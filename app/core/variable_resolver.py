@@ -24,10 +24,12 @@ import logging
 import math
 import time
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from ..config import get_settings
+from ..utils.cron import cron_next_utc
 from .state_cache import StateCache
 
 logger = logging.getLogger(__name__)
@@ -75,6 +77,7 @@ class VariableResolver:
         # For schedule variables: per-name → last wall-clock we evaluated
         # the cron against (so we can detect a fire inside the gap).
         self._sched_last: dict[str, datetime] = {}
+        self._bad_crons: set[str] = set()   # warned about once
 
     # ── Configuration ─────────────────────────────────────────────
 
@@ -147,7 +150,9 @@ class VariableResolver:
         # members that no longer apply are forgotten. Membership is a topic
         # match, not string equality: a member of ``site/+/power`` is
         # ``site/a/power`` (readiness review RR-05 — a stale-only edit of a
-        # wildcard aggregate emptied its buffer).
+        # wildcard aggregate emptied its buffer). Readings taken from another
+        # input, JSON path or type are not this aggregate's readings: dropped
+        # even when the topics are the same.
         old_buffers = self._agg_buffers
         new_buffers: dict[str, dict[str, Any]] = {}
         for m in mappings:
@@ -156,6 +161,11 @@ class VariableResolver:
             prev = old_buffers.get(m.name, {})
             if m.name not in invalidated:
                 new_buffers[m.name] = prev
+            elif (was := old.get(m.name)) is None or (
+                (was.source, was.input_id, was.json_path, was.value_type)
+                != (m.source, m.input_id, m.json_path, m.value_type)
+            ):
+                new_buffers[m.name] = {}
             else:
                 patterns = self._topics_for(m)
                 new_buffers[m.name] = {
@@ -163,6 +173,7 @@ class VariableResolver:
                     if any(_topic_matches(p, topic) for p in patterns)
                 }
         self._agg_buffers = new_buffers
+        self._agg_overflow &= new_buffers.keys()
 
         logger.info(
             "Resolver: %d variables, %d exact topics, %d wildcards, "
@@ -379,8 +390,6 @@ class VariableResolver:
         The value latches: it stays in the cache until the next fire (a
         time-of-day slot value). The first call per variable only records
         a baseline so a restart doesn't replay a past fire."""
-        from croniter import croniter
-
         touched = False
         for m in self._mappings.values():
             if m.source != "schedule" or not m.cron:
@@ -389,8 +398,17 @@ class VariableResolver:
             self._sched_last[m.name] = now
             if last is None or now <= last:
                 continue
-            nxt = croniter(m.cron, last).get_next(datetime)
-            if last < nxt <= now:
+            try:
+                tz = last.tzinfo if isinstance(last.tzinfo, ZoneInfo) else ZoneInfo("UTC")
+                nxt = cron_next_utc(m.cron, last, tz).replace(tzinfo=UTC)
+            except Exception as e:
+                # One bad cron must not stop the other schedules, the
+                # freshness sweep and the input monitoring behind this call.
+                if m.cron not in self._bad_crons:
+                    self._bad_crons.add(m.cron)
+                    logger.warning("Variable %s: invalid cron %r (%s); it never fires", m.name, m.cron, e)
+                continue
+            if nxt <= (now if now.tzinfo else now.replace(tzinfo=UTC)):
                 await self._cache.set(
                     m.name, m.constant_value, source_topic=None,
                     source_kind="schedule", stale_after_sec=None,
@@ -448,7 +466,6 @@ class VariableResolver:
                     # contribution (audit A16): drop it so a stale value
                     # can't keep inflating the aggregate.
                     buf.pop(topic, None)
-                    self._agg_overflow.discard(m.name)
                 elif (
                     topic not in buf
                     and self._max_agg_members
@@ -475,7 +492,9 @@ class VariableResolver:
                     # Store the value WITH its arrival time so stale members
                     # can be excluded on recompute (audit A16).
                     buf[topic] = (value, now)
-                    self._agg_overflow.discard(m.name)
+                # An overflow is cleared by _recompute_aggregate, and only when
+                # a slot is free: an update of a known member does not bring
+                # the refused one into the sum.
                 await self._recompute_aggregate(
                     m, now, source_topic=topic, source_kind=source_kind,
                 )

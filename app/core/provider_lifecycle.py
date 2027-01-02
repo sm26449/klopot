@@ -91,6 +91,33 @@ async def enqueue_cancellations(
     return added
 
 
+async def cancel_late_receipts(session: AsyncSession) -> int:
+    """Queue the cancellation of receipts that arrived after the alert was
+    acknowledged: the acknowledgement cancels the receipts it can see, and a
+    first send still pending (or under way) at that moment has none yet — the
+    emergency then repeated until it expired."""
+    receipt_key = func.substr(Delivery.provider_ref, len(pushover.RECEIPT_PREFIX) + 1)
+    ids = (await session.execute(
+        select(Delivery.notification_id)
+        .join(NotificationLog, NotificationLog.id == Delivery.notification_id)
+        .where(
+            Delivery.provider_ref.like(f"{pushover.RECEIPT_PREFIX}%"),
+            Delivery.created_at >= utc_now() - RECEIPT_WINDOW,
+            NotificationLog.acknowledged_at.is_not(None),
+            ~select(LifecycleCommand.id).where(
+                LifecycleCommand.delivery_id == Delivery.id, LifecycleCommand.action == "cancel_receipt").exists(),
+            # Acknowledged or expired at the provider: nothing left to cancel.
+            ~select(InboundEvent.id).where(
+                InboundEvent.provider == "pushover",
+                InboundEvent.event_key == literal("receipt:") + receipt_key).exists(),
+        ).distinct().limit(BATCH)
+    )).scalars().all()
+    added = 0
+    for notification_id in ids:
+        added += await enqueue_cancellations(session, notification_id=notification_id)
+    return added
+
+
 async def _config_for(session: AsyncSession, delivery: Delivery) -> dict[str, Any]:
     """The config the message was sent with (frozen on the delivery), else the
     channel's current one."""
@@ -211,6 +238,7 @@ class ProviderLifecycleService:
     async def tick(self) -> None:
         self._ticks += 1
         async for session in get_session():
+            await cancel_late_receipts(session)
             await run_due_commands(session)
             if self._ticks % POLL_EVERY_TICKS == 0:
                 await poll_receipts(session)

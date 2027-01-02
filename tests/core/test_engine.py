@@ -975,3 +975,28 @@ async def test_reload_preserves_streak_when_condition_unchanged(
 
     await engine.reload_rules()  # no change
     assert engine._rules[r.id].consecutive_match_count == 4
+
+
+@pytest.mark.sqlite
+async def test_a_re_enabled_broken_rule_is_disabled_again(db_engine, db_session, make_rule, make_template, monkeypatch):
+    # A09: the count kept from the first auto-disable was already past the
+    # limit, and the check was "== limit": never disabled again.
+    from app.config import get_settings
+
+    monkeypatch.setitem(get_settings().__dict__, "eval_error_disable_threshold", 3)
+    rule = make_rule(template_type="r_type", condition_expr="missing_fn(1) > 1", persist_n=1, consecutive_eval_errors=3)
+    db_session.add_all([make_template(type="r_type", min_repeat_min=0), rule])
+    await db_session.commit()
+    rid = rule.id
+    engine = RuleEngine()
+    engine._cache = StateCache()
+    await engine.reload_rules()
+    rt = engine._rules[rid]
+    with patch("app.core.engine.dispatcher_module.fire", AsyncMock()):
+        await engine._eval_rule(rt, now=0.0)
+        assert rid in engine._rules, "a full new run of attempts, not one"
+        for i in (1, 2):
+            await engine._eval_rule(rt, now=float(i))
+    assert rid not in engine._rules
+    db_session.expire_all()
+    assert (await db_session.execute(select(Rule.enabled).where(Rule.id == rid))).scalar_one() is False
